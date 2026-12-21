@@ -69,11 +69,15 @@
   onscrollcapture={() => facePreviewManager.hide()}
   onblur={() => facePreviewManager.hide()}
 />
-<svelte:document onvisibilitychange={() => document.hidden && facePreviewManager.hide()} />
+<svelte:document
+  onpointermove={(event) => facePreviewManager.handlePointerMove(event)}
+  onpointerout={(event) => facePreviewManager.handlePointerOut(event)}
+  onvisibilitychange={() => document.hidden && facePreviewManager.hide()}
+/>
 
 {#if hovered && position}
   <div
-    class="pointer-events-none fixed top-0 left-0 z-1000 rounded-xl bg-black p-1.5 shadow-2xl will-change-transform"
+    class="pointer-events-none fixed top-0 left-0 z-70 rounded-xl bg-black p-1.5 shadow-2xl will-change-transform"
     style:transform="translate({position.left}px, {position.top}px)"
     bind:offsetWidth={popupWidth}
     bind:offsetHeight={popupHeight}

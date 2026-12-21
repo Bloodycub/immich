@@ -136,7 +136,12 @@ const lookUp = async (
     if (now() > previewDeadline) {
       break;
     }
-    const src = getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash });
+    const src = getAssetMediaUrl({
+      id: asset.id,
+      size: AssetMediaSize.Preview,
+      cacheKey: asset.thumbhash,
+      edited: false,
+    });
     found = await tryLoad(asset, src, PREVIEW_ATTEMPT_TIMEOUT_MS, previewDeadline);
     if (found) {
       break;
@@ -149,7 +154,7 @@ const lookUp = async (
       if (now() > originalDeadline) {
         break;
       }
-      const src = getAssetMediaUrl({ id: asset.id, size: 'original', cacheKey: asset.thumbhash });
+      const src = getAssetMediaUrl({ id: asset.id, size: 'original', cacheKey: asset.thumbhash, edited: false });
       found = await tryLoad(asset, src, REQUEST_TIMEOUT_MS, originalDeadline);
       if (found) {
         break;

@@ -27,49 +27,53 @@
   }: Props = $props();
 </script>
 
-<button
-  type="button"
-  class="relative rounded-lg transition-all"
-  onclick={() => onClick(person)}
-  disabled={!selectable}
+<div
   {@attach showFacePreview ? facePreview(person.id) : undefined}
   style:width={thumbnailSize ? thumbnailSize + 'px' : '100%'}
   style:height={thumbnailSize ? thumbnailSize + 'px' : '100%'}
 >
-  <div
-    class="size-full border-2 brightness-90 filter"
-    class:rounded-full={circle}
-    class:rounded-lg={!circle}
-    class:border-transparent={!border}
-    class:dark:border-immich-dark-primary={border}
-    class:border-immich-primary={border}
+  <button
+    type="button"
+    class="relative size-full rounded-lg transition-all"
+    class:pointer-events-none={!selectable}
+    onclick={() => onClick(person)}
+    disabled={!selectable}
   >
-    <!-- Trigger a re-render on person change as <Image> captures only the first src -->
-    {#key person.id}
-      <ImageThumbnail {circle} url={getPeopleThumbnailUrl(person)} altText={person.name} widthStyle="100%" shadow />
-    {/key}
-  </div>
-
-  <div
-    class="absolute inset-s-0 top-0 size-full bg-immich-primary/30 opacity-0"
-    class:hover:opacity-100={selectable}
-    class:rounded-full={circle}
-    class:rounded-lg={!circle}
-  ></div>
-
-  {#if selected}
     <div
-      class="absolute inset-s-0 top-0 size-full bg-blue-500/80"
+      class="size-full border-2 brightness-90 filter"
+      class:rounded-full={circle}
+      class:rounded-lg={!circle}
+      class:border-transparent={!border}
+      class:dark:border-immich-dark-primary={border}
+      class:border-immich-primary={border}
+    >
+      <!-- Trigger a re-render on person change as <Image> captures only the first src -->
+      {#key person.id}
+        <ImageThumbnail {circle} url={getPeopleThumbnailUrl(person)} altText={person.name} widthStyle="100%" shadow />
+      {/key}
+    </div>
+
+    <div
+      class="absolute inset-s-0 top-0 size-full bg-immich-primary/30 opacity-0"
+      class:hover:opacity-100={selectable}
       class:rounded-full={circle}
       class:rounded-lg={!circle}
     ></div>
-  {/if}
 
-  {#if person.name}
-    <span
-      class="text-white-shadow absolute inset-s-0 bottom-2 w-full px-1 text-center font-medium text-ellipsis text-white hover:cursor-pointer"
-    >
-      {person.name}
-    </span>
-  {/if}
-</button>
+    {#if selected}
+      <div
+        class="absolute inset-s-0 top-0 size-full bg-blue-500/80"
+        class:rounded-full={circle}
+        class:rounded-lg={!circle}
+      ></div>
+    {/if}
+
+    {#if person.name}
+      <span
+        class="text-white-shadow absolute inset-s-0 bottom-2 w-full px-1 text-center font-medium text-ellipsis text-white hover:cursor-pointer"
+      >
+        {person.name}
+      </span>
+    {/if}
+  </button>
+</div>

@@ -29,6 +29,7 @@ describe('findPersonPhoto', () => {
 
     expect(result.photo?.src).toContain(`/assets/${assets[1].id}/thumbnail`);
     expect(result.photo?.src).toContain('size=preview');
+    expect(result.photo?.src).toContain('edited=false');
     expect(result.photo?.box).toEqual({ x: 0.25, y: 800 / 3000, width: 0.15, height: 700 / 3000 });
   });
 
@@ -76,6 +77,7 @@ describe('findPersonPhoto', () => {
 
     expect(light).toEqual({ photo: null, failure: 'not_ready' });
     expect(deep.photo?.src).toContain(`/assets/${jpeg.id}/original`);
+    expect(deep.photo?.src).toContain('edited=false');
   });
 
   test('reports not ready when no preview exists and no original is viewable', async ({ api }) => {
