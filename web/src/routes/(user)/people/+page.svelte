@@ -1,9 +1,11 @@
 <script lang="ts">
   import { scrollMemory } from '#lib/actions/scroll-memory.svelte.ts';
+  import PersonPhotoPreview from '#lib/components/faces-page/PersonPhotoPreview.svelte';
   import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
   import { QueryParameter, SessionStorageKey } from '#lib/constants.ts';
   import SearchBar from '#lib/elements/SearchBar.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { facePreviewManager } from '#lib/managers/face-preview-manager.svelte.ts';
   import PeopleFilterModal from '#lib/modals/PeopleFilterModal.svelte';
   import PersonMergeSuggestionModal from '#lib/modals/PersonMergeSuggestionModal.svelte';
   import { createInfiniteQuery, createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
@@ -18,7 +20,7 @@
   import { withUpdateStrategy } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
   import { type PersonResponseDto } from '@immich/sdk';
-  import { ActionButton, Button, Icon, IconButton, modalManager, shortcut } from '@immich/ui';
+  import { ActionButton, Button, Checkbox, Icon, IconButton, Label, modalManager, shortcut } from '@immich/ui';
   import { mdiAccountOff, mdiEyeOutline, mdiTune } from '@mdi/js';
   import { type MutationMeta } from '@tanstack/svelte-query';
   import { t } from 'svelte-i18n';
@@ -221,6 +223,15 @@
           />
         </div>
       </div>
+      <div class="flex items-center gap-2">
+        <Checkbox
+          id="face-preview-toggle"
+          size="tiny"
+          checked={facePreviewManager.enabled}
+          onCheckedChange={(checked) => (facePreviewManager.enabled = checked)}
+        />
+        <Label label={$t('face_preview')} for="face-preview-toggle" class="text-sm whitespace-nowrap" />
+      </div>
       <Button leadingIcon={mdiEyeOutline} href={Route.managePeople()} size="small" variant="ghost" color="secondary">
         {$t('show_and_hide_people')}
       </Button>
@@ -273,3 +284,5 @@
     </div>
   {/if}
 </UserPageLayout>
+
+<PersonPhotoPreview />

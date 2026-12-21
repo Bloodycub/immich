@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PersonPhotoPreview from '#lib/components/faces-page/PersonPhotoPreview.svelte';
   import ControlAppBar from '#lib/components/shared-components/ControlAppBar.svelte';
   import { createQuery, executeMutation } from '#lib/queries/client.ts';
   import { getAllPeopleQuery, mergePeopleMutation } from '#lib/queries/person.query.ts';
@@ -106,7 +107,15 @@
         <div class="grid grid-flow-col-dense place-content-center place-items-center gap-4">
           {#each selectedPeople as person (person.id)}
             <div animate:flip={{ duration: 250, easing: quintOut }}>
-              <FaceThumbnail border circle {person} selectable thumbnailSize={120} onClick={() => onSelect(person)} />
+              <FaceThumbnail
+                border
+                circle
+                {person}
+                selectable
+                thumbnailSize={120}
+                showFacePreview
+                onClick={() => onSelect(person)}
+              />
             </div>
           {/each}
 
@@ -132,10 +141,12 @@
               </div>
             </div>
           {/if}
-          <FaceThumbnail {person} border circle selectable={false} thumbnailSize={180} />
+          <FaceThumbnail {person} border circle selectable={false} thumbnailSize={180} showFacePreview />
         </div>
       </div>
       <PeopleList {people} {peopleToNotShow} {screenHeight} {onSelect} {handleSearch} />
     </section>
   </section>
 </section>
+
+<PersonPhotoPreview />

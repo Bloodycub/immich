@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { facePreview } from '#lib/actions/face-preview.ts';
   import ImageThumbnail from '#lib/components/assets/thumbnail/ImageThumbnail.svelte';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
   import { type PersonResponseDto } from '@immich/sdk';
@@ -10,6 +11,7 @@
     thumbnailSize?: number | null;
     circle?: boolean;
     border?: boolean;
+    showFacePreview?: boolean;
     onClick?: (person: PersonResponseDto) => void;
   }
 
@@ -20,6 +22,7 @@
     thumbnailSize = null,
     circle = false,
     border = false,
+    showFacePreview = false,
     onClick = () => {},
   }: Props = $props();
 </script>
@@ -29,6 +32,7 @@
   class="relative rounded-lg transition-all"
   onclick={() => onClick(person)}
   disabled={!selectable}
+  {@attach showFacePreview ? facePreview(person.id) : undefined}
   style:width={thumbnailSize ? thumbnailSize + 'px' : '100%'}
   style:height={thumbnailSize ? thumbnailSize + 'px' : '100%'}
 >

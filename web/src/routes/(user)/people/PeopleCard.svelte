@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { facePreview } from '#lib/actions/face-preview.ts';
   import ImageThumbnail from '#lib/components/assets/thumbnail/ImageThumbnail.svelte';
   import PersonIndicator from '#lib/components/faces-page/PersonIndicator.svelte';
   import { Route } from '#lib/route.ts';
@@ -34,7 +35,7 @@
 
 <div id="people-card" class="relative" role="group">
   <a href={Route.viewPerson(person, { previousRoute: Route.people() })} draggable="false" class="group">
-    <div class="@container relative size-full rounded-xl brightness-95 filter">
+    <div class="@container relative size-full rounded-xl brightness-95 filter" {@attach facePreview(person.id)}>
       <ImageThumbnail
         shadow
         url={getPeopleThumbnailUrl(person)}
