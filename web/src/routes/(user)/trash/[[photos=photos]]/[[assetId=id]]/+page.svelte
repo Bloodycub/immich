@@ -17,6 +17,7 @@
   import { goto } from '$app/navigation';
   import type { PageData } from './$types';
   import RestoreAction from './RestoreAction.svelte';
+  import TrashRetentionButton from './TrashRetentionButton.svelte';
 
   const query = createPreloadedQuery(getUserConfigQuery);
   const config = $derived(query.data);
@@ -44,6 +45,9 @@
     title={data.meta.title}
     scrollbar={false}
   >
+    {#snippet trailing()}
+      <TrashRetentionButton days={config.trash.days} />
+    {/snippet}
     <Timeline enableRouting={true} bind:timelineManager {options} assetInteraction={assetMultiSelectManager}>
       <p class="p-4 font-medium text-gray-500/60 dark:text-gray-300/60">
         {$t('trashed_items_will_be_permanently_deleted_after', {

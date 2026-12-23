@@ -2,6 +2,7 @@
   import { facePreview } from '#lib/actions/face-preview.ts';
   import ImageThumbnail from '#lib/components/assets/thumbnail/ImageThumbnail.svelte';
   import { getPeopleThumbnailUrl } from '#lib/utils.ts';
+  import { isNamed } from '#lib/utils/person.ts';
   import { type PersonResponseDto } from '@immich/sdk';
 
   interface Props {
@@ -27,8 +28,9 @@
   }: Props = $props();
 </script>
 
+<!-- The preview attaches to this wrapper because a disabled button swallows pointer events -->
 <div
-  {@attach showFacePreview ? facePreview(person.id) : undefined}
+  {@attach showFacePreview && !isNamed(person) ? facePreview(person.id, person.updatedAt) : undefined}
   style:width={thumbnailSize ? thumbnailSize + 'px' : '100%'}
   style:height={thumbnailSize ? thumbnailSize + 'px' : '100%'}
 >
@@ -49,7 +51,14 @@
     >
       <!-- Trigger a re-render on person change as <Image> captures only the first src -->
       {#key person.id}
-        <ImageThumbnail {circle} url={getPeopleThumbnailUrl(person)} altText={person.name} widthStyle="100%" shadow />
+        <ImageThumbnail
+          {circle}
+          url={getPeopleThumbnailUrl(person)}
+          altText={person.name}
+          widthStyle="100%"
+          shadow
+          preload={false}
+        />
       {/key}
     </div>
 

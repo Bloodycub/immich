@@ -20,6 +20,10 @@ class AccordionManager {
     return this.#state.has(key);
   }
 
+  get hasOpen() {
+    return this.#state.size > 0;
+  }
+
   #refreshSearchParams() {
     if (this.#state.size === 0) {
       this.#searchParams.delete(QueryParameter.IS_OPEN);
@@ -32,6 +36,20 @@ class AccordionManager {
 
   open(key: string) {
     this.#state.add(key);
+    this.#refreshSearchParams();
+  }
+
+  /** Opens several accordions (e.g. a section and its nested ones) with a single navigation. */
+  openMany(keys: string[]) {
+    for (const key of keys) {
+      this.#state.add(key);
+    }
+    this.#refreshSearchParams();
+  }
+
+  /** Closes every open accordion, nested ones included, and drops the `isOpen` parameter (replaces the history entry). */
+  closeAll() {
+    this.#state.clear();
     this.#refreshSearchParams();
   }
 

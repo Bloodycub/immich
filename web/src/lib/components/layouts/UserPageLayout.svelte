@@ -20,6 +20,7 @@
     actions?: Array<HeaderButtonActionItem | MenuItemType>;
     sidebar?: Snippet;
     buttons?: Snippet;
+    trailing?: Snippet;
     children?: Snippet;
   }
 
@@ -31,6 +32,7 @@
     actions = [],
     sidebar,
     buttons,
+    trailing,
     children,
     ...rest
   }: Props = $props();
@@ -68,7 +70,7 @@
       {@render children?.()}
     </div>
 
-    {#if title || buttons}
+    {#if title || buttons || trailing}
       <div class="absolute flex h-16 w-full place-items-center justify-between border-b p-2 text-dark">
         <div class="flex items-center gap-2">
           {#if title}
@@ -81,26 +83,31 @@
 
         {@render buttons?.()}
 
-        {#if enabledActions.length > 0}
-          <div class="hidden md:block">
-            <HStack gap={0}>
-              {#each enabledActions as action, i (i)}
-                <Button
-                  variant="ghost"
-                  size="small"
-                  color={action.color ?? 'secondary'}
-                  leadingIcon={action.icon}
-                  {...getLinkProps(action)}
-                  onclick={(event: MouseEvent) => action.onAction?.({ event, action })}
-                  title={action.data?.title}
-                >
-                  {action.title}
-                </Button>
-              {/each}
-            </HStack>
-          </div>
+        {#if enabledActions.length > 0 || trailing}
+          <div class="flex items-center">
+            {#if enabledActions.length > 0}
+              <div class="hidden md:block">
+                <HStack gap={0}>
+                  {#each enabledActions as action, i (i)}
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      color={action.color ?? 'secondary'}
+                      leadingIcon={action.icon}
+                      {...getLinkProps(action)}
+                      onclick={(event: MouseEvent) => action.onAction?.({ event, action })}
+                      title={action.data?.title}
+                    >
+                      {action.title}
+                    </Button>
+                  {/each}
+                </HStack>
+              </div>
 
-          <ContextMenuButton aria-label={$t('open')} items={actions} class="md:hidden" />
+              <ContextMenuButton aria-label={$t('open')} items={actions} class="md:hidden" />
+            {/if}
+            {@render trailing?.()}
+          </div>
         {/if}
       </div>
     {/if}

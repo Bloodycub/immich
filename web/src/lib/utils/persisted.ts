@@ -73,21 +73,32 @@ export class PersistedLocalStorage<T> extends PersistedBase<T> {
           return;
         }
 
-        const item = localStorage.getItem(key) ?? undefined;
-        if (item === undefined) {
+        // a value that cannot be read (storage blocked, text that is not what was written) is the same as no value:
+        // it must never stop the page that asked for it from loading
+        try {
+          const item = localStorage.getItem(key) ?? undefined;
+          if (item === undefined) {
+            return;
+          }
+
+          const parsed = serializer.parse(item);
+          if (!valid(parsed)) {
+            return;
+          }
+
+          return upgrade(parsed);
+        } catch {
           return;
         }
-
-        const parsed = serializer.parse(item);
-        if (!valid(parsed)) {
-          return;
-        }
-
-        return upgrade(parsed);
       },
       write: (key: string, value: T) => {
         if (browser) {
-          localStorage.setItem(key, serializer.stringify(value));
+          // storage can be full or blocked: the value is still kept in memory
+          try {
+            localStorage.setItem(key, serializer.stringify(value));
+          } catch {
+            // nothing to do
+          }
         }
       },
     });

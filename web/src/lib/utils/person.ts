@@ -30,6 +30,19 @@ export const searchNameLocal = (
         .slice(0, slice);
 };
 
+/** Concatenated pages can overlap when the list shifts between requests; keeps the first occurrence of each id. */
+export const uniquePeople = (people: PersonResponseDto[]): PersonResponseDto[] => {
+  const seen = new Set<string>();
+  return people.filter(({ id }) => !seen.has(id) && !!seen.add(id));
+};
+
+/** A person counts as named once the name has something other than whitespace. */
+export const isNamed = (person: Pick<PersonResponseDto, 'name'>) => !!person.name?.trim();
+
+/** Drops people who already have a name. */
+export const withoutNamedPeople = (people: PersonResponseDto[]): PersonResponseDto[] =>
+  people.filter((person) => !isNamed(person));
+
 export const getPersonNameWithHiddenValue = derived(t, ($t) => {
   return (name: string | null, isHidden: boolean) =>
     $t('person_hidden', { values: { name: name ?? '', hidden: isHidden } });

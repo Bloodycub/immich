@@ -1,6 +1,9 @@
 <script lang="ts">
+  import FacePreviewToggle from '#lib/components/faces-page/FacePreviewToggle.svelte';
+  import HideNamedPeopleToggle from '#lib/components/faces-page/HideNamedPeopleToggle.svelte';
   import PersonPhotoPreview from '#lib/components/faces-page/PersonPhotoPreview.svelte';
   import ControlAppBar from '#lib/components/shared-components/ControlAppBar.svelte';
+  import { hideNamedPeople } from '#lib/managers/hide-named-people.svelte.ts';
   import { createQuery, executeMutation } from '#lib/queries/client.ts';
   import { getAllPeopleQuery, mergePeopleMutation } from '#lib/queries/person.query.ts';
   import { Route } from '#lib/route.ts';
@@ -94,6 +97,8 @@
       <div></div>
     {/snippet}
     {#snippet trailing()}
+      <FacePreviewToggle />
+      <HideNamedPeopleToggle />
       <Button leadingIcon={mdiMerge} size="small" shape="round" disabled={!hasSelection} onclick={handleMerge}>
         {$t('merge')}
       </Button>
@@ -144,7 +149,14 @@
           <FaceThumbnail {person} border circle selectable={false} thumbnailSize={180} showFacePreview />
         </div>
       </div>
-      <PeopleList {people} {peopleToNotShow} {screenHeight} {onSelect} {handleSearch} />
+      <PeopleList
+        {people}
+        {peopleToNotShow}
+        {screenHeight}
+        {onSelect}
+        {handleSearch}
+        hideNamed={hideNamedPeople.enabled}
+      />
     </section>
   </section>
 </section>

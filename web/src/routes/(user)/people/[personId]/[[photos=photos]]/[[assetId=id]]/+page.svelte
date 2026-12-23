@@ -118,6 +118,11 @@
       return;
     }
 
+    if (viewMode === PersonPageViewMode.MERGE_PEOPLE) {
+      await handleCancelMerge();
+      return;
+    }
+
     await goto(previousRoute);
     return;
   };
@@ -272,6 +277,16 @@
       url.searchParams.delete(QueryParameter.ACTION);
       await goto(url);
     }
+  };
+
+  // Leaving the merge picker without merging: if it was opened from another page (?action=merge, e.g. the
+  // People page) go back there; if it was opened from this person's menu, return to the person
+  const handleCancelMerge = async () => {
+    if (page.url.searchParams.get(QueryParameter.ACTION) === 'merge') {
+      await goto(previousRoute);
+      return;
+    }
+    viewMode = PersonPageViewMode.VIEW_ASSETS;
   };
 
   const handleDeleteAssets = async (assetIds: string[]) => {
@@ -538,5 +553,5 @@
 {/if}
 
 {#if viewMode === PersonPageViewMode.MERGE_PEOPLE}
-  <MergeFaceSelector {person} onBack={handleGoBack} onMerge={handleGoBack} />
+  <MergeFaceSelector {person} onBack={handleCancelMerge} onMerge={handleGoBack} />
 {/if}

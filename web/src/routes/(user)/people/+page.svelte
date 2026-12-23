@@ -1,28 +1,44 @@
 <script lang="ts">
   import { scrollMemory } from '#lib/actions/scroll-memory.svelte.ts';
+  import FacePreviewToggle from '#lib/components/faces-page/FacePreviewToggle.svelte';
+  import PeopleSelectBar from '#lib/components/faces-page/PeopleSelectBar.svelte';
   import PersonPhotoPreview from '#lib/components/faces-page/PersonPhotoPreview.svelte';
+  import { canMerge, removeCachedPeople, summarizeMerge } from '#lib/components/faces-page/people-bulk-delete.ts';
+  import { PeopleSelection } from '#lib/components/faces-page/people-selection.svelte.ts';
   import UserPageLayout from '#lib/components/layouts/UserPageLayout.svelte';
   import { QueryParameter, SessionStorageKey } from '#lib/constants.ts';
   import SearchBar from '#lib/elements/SearchBar.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
-  import { facePreviewManager } from '#lib/managers/face-preview-manager.svelte.ts';
+  import { peopleViewFilter } from '#lib/managers/people-view-filter.svelte.ts';
+  import PeopleBulkDeleteModal from '#lib/modals/PeopleBulkDeleteModal.svelte';
   import PeopleFilterModal from '#lib/modals/PeopleFilterModal.svelte';
+  import PeopleMergeTargetModal from '#lib/modals/PeopleMergeTargetModal.svelte';
   import PersonMergeSuggestionModal from '#lib/modals/PersonMergeSuggestionModal.svelte';
   import { createInfiniteQuery, createQuery, executeMutation, queryClient } from '#lib/queries/client.ts';
   import { getClusterGroupUsersQuery } from '#lib/queries/cluster-group.query.ts';
-  import { getAllPeoplePagesQuery, updatePersonMutation } from '#lib/queries/person.query.ts';
+  import { getAllPeoplePagesQuery, mergePeopleMutation, updatePersonMutation } from '#lib/queries/person.query.ts';
   import { searchPersonQuery } from '#lib/queries/search.query.ts';
   import { Route } from '#lib/route.ts';
   import { getPeopleUserActions } from '#lib/services/person-user.service.ts';
   import { locale } from '#lib/stores/preferences.store.ts';
   import { Draft } from '#lib/utils/draft.svelte.ts';
   import { handleError } from '#lib/utils/handle-error.ts';
-  import { withUpdateStrategy } from '#lib/utils/person.ts';
+  import { uniquePeople, withUpdateStrategy } from '#lib/utils/person.ts';
   import { normalizeSearchString } from '#lib/utils/string-utils.ts';
-  import { type PersonResponseDto } from '@immich/sdk';
-  import { ActionButton, Button, Checkbox, Icon, IconButton, Label, modalManager, shortcut } from '@immich/ui';
-  import { mdiAccountOff, mdiEyeOutline, mdiTune } from '@mdi/js';
+  import { getAllPeople, type PersonResponseDto } from '@immich/sdk';
+  import {
+    ActionButton,
+    Button,
+    Icon,
+    IconButton,
+    LoadingSpinner,
+    modalManager,
+    shortcut,
+    toastManager,
+  } from '@immich/ui';
+  import { mdiAccountOff, mdiCheckboxMarkedCircleOutline, mdiEyeOutline, mdiTune } from '@mdi/js';
   import { type MutationMeta } from '@tanstack/svelte-query';
+  import { untrack } from 'svelte';
   import { t } from 'svelte-i18n';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -36,8 +52,51 @@
 
   let { data }: Props = $props();
 
-  const query = createInfiniteQuery(() => getAllPeoplePagesQuery({ withHidden: true, ...data.filter }));
-  const people = $derived(query.data?.pages.flatMap((page) => page.people) ?? []);
+  // What the server last said about each person. The cache is edited in place (hide, clear a name),
+  // which moves nobody on the server, so the stop rule below reads this and not the edited cache.
+  // plain on purpose: it is filled while deriving and nothing reacts to it
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const served = new Map<string, Pick<PersonResponseDto, 'isHidden' | 'isFavorite' | 'name'>>();
+  // Replaced when what the server said is replaced (a page answered, a refresh learned it again), and read by what
+  // depends on it: a plain map cannot be reacted to. remember() is called while deriving, where state is not written, so
+  // what it adds there (the person as the cache has them now) does not change it.
+  let servedVersion = $state.raw({});
+  const remember = ({ id, isHidden, isFavorite, name }: PersonResponseDto) => {
+    const state = { isHidden, isFavorite, name };
+    served.set(id, state);
+    return state;
+  };
+  // what the server last said about a person; reading it depends on servedVersion
+  const learned = (person: PersonResponseDto) => {
+    void servedVersion;
+    return served.get(person.id) ?? remember(person);
+  };
+  const query = createInfiniteQuery(() => {
+    const params = { withHidden: true, ...data.filter };
+    return {
+      ...getAllPeoplePagesQuery(params),
+      queryFn: async ({ pageParam, signal }: { pageParam: number | undefined; signal: AbortSignal }) => {
+        const page = await getAllPeople({ ...params, page: pageParam }, { signal });
+        for (const person of page.people) {
+          remember(person);
+        }
+        servedVersion = {};
+        return page;
+      },
+    };
+  });
+  // A refresh by load() (a filter, a search) fetches the first page without remember(): what the server says about it is
+  // learned again then, so that a person changed in place meanwhile is not taken for what they were.
+  $effect.pre(() => {
+    void data.filter;
+    served.clear();
+    for (const person of untrack(() => query.data?.pages[0]?.people) ?? []) {
+      remember(person);
+    }
+    servedVersion = {};
+  });
+  // pages can overlap when the list shifts between requests, and the grid is keyed by id
+  const people = $derived(uniquePeople(query.data?.pages.flatMap((page) => page.people) ?? []));
   const firstPage = $derived(query.data?.pages[0]);
 
   let searchName = $state(data.filter.name ?? '');
@@ -76,16 +135,20 @@
     }
   };
 
+  // withModal: Escape closing the dialog must not also end select mode
   const handleMerge = async () => {
     if (!editingPerson || !personMerge1 || !personMerge2) {
       return;
     }
 
-    const response = await modalManager.show(PersonMergeSuggestionModal, {
-      personToMerge: personMerge1,
-      personToBeMergedInto: personMerge2,
-      potentialMergePeople,
-    });
+    const [mergeFrom, mergeInto, potential] = [personMerge1, personMerge2, potentialMergePeople];
+    const response = await withModal(() =>
+      modalManager.show(PersonMergeSuggestionModal, {
+        personToMerge: mergeFrom,
+        personToBeMergedInto: mergeInto,
+        potentialMergePeople: potential,
+      }),
+    );
 
     if (!response) {
       await updateName(personMerge1.id, newName.value);
@@ -102,10 +165,13 @@
     await goto(Route.viewPerson(detail, { previousRoute: Route.people(), action: 'merge' }));
   };
 
-  const hasFilter = $derived(Object.values(data.filter).some((value) => value !== undefined));
+  // view-only filter, kept in this browser and never sent to the server
+  const hideUnnamed = $derived(peopleViewFilter.hideUnnamed);
+  const filtering = $derived(peopleViewFilter.active);
+  const hasFilter = $derived(Object.values(data.filter).some((value) => value !== undefined) || filtering);
 
   const handleFilter = async () => {
-    const filter = await modalManager.show(PeopleFilterModal, { filter: data.filter });
+    const filter = await withModal(() => modalManager.show(PeopleFilterModal, { filter: data.filter }));
     if (!filter) {
       return;
     }
@@ -134,6 +200,151 @@
   // hidden people are only shown when explicitly filtering for them
   let visiblePeople = $derived(data.filter.isHidden ? people : people.filter((people) => !people.isHidden));
   let countVisiblePeople = $derived((firstPage?.total ?? 0) - (data.filter.isHidden ? 0 : (firstPage?.hidden ?? 0)));
+
+  const isShown = (person: PersonResponseDto) =>
+    (data.filter.isHidden || !person.isHidden) && peopleViewFilter.matches(person);
+  const shownPeople = $derived(
+    filtering ? visiblePeople.filter((person) => peopleViewFilter.matches(person)) : visiblePeople,
+  );
+  // The server sorts by isHidden asc, isFavorite desc, then name = '' (named first). Inside one
+  // favorite group the people without a name come last, and the sort compares the raw name, so a
+  // whitespace-only name still sorts among the named: test !name here, not isNamed.
+  const endsNamedRun = (person: Pick<PersonResponseDto, 'isFavorite' | 'name'>) =>
+    !person.name && (!person.isFavorite || data.filter.isFavorite === true);
+  // Hidden people sort after all visible ones: when they are not shown, loading one proves the
+  // visible people are done; when they are shown, only the end of the hidden named ones counts.
+  const noMoreNamedPeople = $derived(
+    people.some((current) => {
+      const person = learned(current);
+      return data.filter.isHidden ? person.isHidden && endsNamedRun(person) : person.isHidden || endsNamedRun(person);
+    }),
+  );
+  // Hidden people sort after every visible one: once one is loaded and the hidden are not what is listed, what follows
+  // is hidden too, and no view filter makes it worth loading.
+  const hiddenLoaded = $derived(!data.filter.isHidden && people.some((current) => learned(current).isHidden));
+  // with the unnamed left out, the people after the named run are not worth loading; with everything left out, none is
+  const canLoadMore = $derived(
+    !!query.hasNextPage &&
+      !searchName &&
+      !peopleViewFilter.everything &&
+      !hiddenLoaded &&
+      !(hideUnnamed && noMoreNamedPeople),
+  );
+  const countShownPeople = $derived(filtering ? (canLoadMore ? undefined : shownPeople.length) : countVisiblePeople);
+  // a page without a named person adds no card, so nothing at the end of the grid asks for the next one
+  const lastPageShowsNobody = $derived((query.data?.pages.at(-1)?.people ?? []).every((person) => !isShown(person)));
+
+  $effect(() => {
+    // a failed request must not retrigger itself: retry is off, so the error stays until a scroll succeeds
+    if (filtering && canLoadMore && lastPageShowsNobody && !query.isFetching && !query.isError) {
+      void query.fetchNextPage();
+    }
+  });
+
+  // select mode: tick people, then merge or delete them together
+  const selection = new PeopleSelection();
+  // Escape closes a modal and also reaches the select bar: the bar must ignore it until the key press is over
+  let modalOpen = false;
+  const withModal = async <T,>(run: () => Promise<T>) => {
+    modalOpen = true;
+    try {
+      return await run();
+    } finally {
+      setTimeout(() => (modalOpen = false), 0);
+    }
+  };
+  // only what is shown counts: a person that left the list (a filter, a new search) is no longer ticked
+  const shownIds = $derived(shownPeople.map(({ id }) => id));
+  const selectedPeople = $derived(shownPeople.filter(({ id }) => selection.has(id)));
+  const deleteBlockedReason = $derived(
+    selectedPeople.some(({ sharedBy }) => sharedBy?.length > 0) ? $t('people_delete_blocked_shared') : undefined,
+  );
+
+  const handleCancelSelect = () => {
+    if (!modalOpen) {
+      selection.stop();
+    }
+  };
+
+  const handleSelectKeydown = (event: KeyboardEvent) => {
+    // with people ticked the select bar handles Escape itself
+    if (event.key === 'Escape' && selection.active && selectedPeople.length === 0) {
+      handleCancelSelect();
+    }
+  };
+
+  const handleBulkMerge = () =>
+    withModal(async () => {
+      const people = selectedPeople;
+      const target = await modalManager.show(PeopleMergeTargetModal, { selected: people });
+      if (!target) {
+        return;
+      }
+      if (!canMerge(target)) {
+        toastManager.danger($t('people_merge_target_refused'));
+        return;
+      }
+      const others = people.filter(({ id }) => id !== target.id);
+      const sources = others.filter((person) => canMerge(person)).map(({ id }) => id);
+      // people shared with the user cannot be merged: they are left out, stay selected, and are reported
+      const skipped = others.length - sources.length;
+      if (sources.length === 0) {
+        // skipped people are reported; with none, the only ticked person was chosen as the target
+        toastManager.danger(
+          skipped > 0
+            ? $t('people_merge_failed_count', { values: { count: skipped } })
+            : $t('people_merge_nothing_to_merge'),
+        );
+        return;
+      }
+
+      await executeMutation(
+        () => mergePeopleMutation({ error: { toast: 'cannot_merge_people' } }),
+        [{ mergePersonDto: { ids: [target.id, ...sources] } }],
+        {
+          confirm: { prompt: $t('merge_people_prompt') },
+          onSuccess: (results) => {
+            // the answer holds the target as a success too: only the sources count, and the ones refused stay selected
+            const { targetMerged, mergedIds, failedIds } = summarizeMerge(results, target.id);
+            if (!targetMerged) {
+              // the server refused the target and merged into another person, or into none: no success to report
+              toastManager.danger($t('people_merge_target_refused'));
+              return;
+            }
+            if (mergedIds.length > 0) {
+              toastManager.primary($t('merged_people_count', { values: { count: mergedIds.length } }));
+            }
+            const failed = failedIds.length + skipped;
+            if (failed === 0) {
+              selection.stop();
+              return;
+            }
+            selection.remove([target.id, ...mergedIds]);
+            toastManager.danger($t('people_merge_failed_count', { values: { count: failed } }));
+          },
+        },
+      );
+    });
+
+  const handleBulkDelete = () =>
+    withModal(async () => {
+      const people = selectedPeople;
+      const result = await modalManager.show(PeopleBulkDeleteModal, { people, ownerId: authManager.user.id });
+      if (!result) {
+        return;
+      }
+
+      const deleted = new Set(result.deletedIds);
+      const removed = people.filter(({ id }) => deleted.has(id));
+      removeCachedPeople(removed);
+      selection.remove(removed.map(({ id }) => id));
+      if (removed.length === people.length) {
+        selection.stop();
+        toastManager.primary(
+          $t('people_deleted_count', { values: { people: removed.length, trashed: result.trashed } }),
+        );
+      }
+    });
 
   const onNameChangeInputFocus = (person: PersonResponseDto) => {
     editingPerson = person;
@@ -194,11 +405,13 @@
   };
 </script>
 
-<svelte:window bind:innerHeight />
+<svelte:window bind:innerHeight onkeydown={handleSelectKeydown} />
 
 <UserPageLayout
   title={$t('people')}
-  description={countVisiblePeople === 0 && !searchName ? undefined : `(${countVisiblePeople.toLocaleString($locale)})`}
+  description={countShownPeople === undefined || (countShownPeople === 0 && !searchName)
+    ? undefined
+    : `(${countShownPeople.toLocaleString($locale)})`}
   {@attach scrollMemory({
     routeStartsWith: Route.people(),
     beforeSave: () => {
@@ -223,15 +436,17 @@
           />
         </div>
       </div>
-      <div class="flex items-center gap-2">
-        <Checkbox
-          id="face-preview-toggle"
-          size="tiny"
-          checked={facePreviewManager.enabled}
-          onCheckedChange={(checked) => (facePreviewManager.enabled = checked)}
-        />
-        <Label label={$t('face_preview')} for="face-preview-toggle" class="text-sm whitespace-nowrap" />
-      </div>
+      <FacePreviewToggle />
+      <Button
+        leadingIcon={mdiCheckboxMarkedCircleOutline}
+        size="small"
+        variant={selection.active ? 'filled' : 'ghost'}
+        color="secondary"
+        aria-pressed={selection.active}
+        onclick={() => (selection.active ? selection.stop() : selection.start())}
+      >
+        {$t('select')}
+      </Button>
       <Button leadingIcon={mdiEyeOutline} href={Route.managePeople()} size="small" variant="ghost" color="secondary">
         {$t('show_and_hide_people')}
       </Button>
@@ -248,17 +463,21 @@
     </div>
   {/snippet}
 
-  {#if countVisiblePeople > 0}
-    <PeopleInfiniteScroll
-      people={visiblePeople}
-      hasNextPage={query.hasNextPage && !searchName}
-      loadNextPage={() => query.fetchNextPage()}
-    >
+  {#if filtering ? shownPeople.length > 0 || canLoadMore : countVisiblePeople > 0}
+    <PeopleInfiniteScroll people={shownPeople} hasNextPage={canLoadMore} loadNextPage={() => query.fetchNextPage()}>
       {#snippet children({ person })}
         <div
-          class="rounded-xl border-2 border-transparent p-2 transition-all hover:border-immich-primary/50 hover:bg-gray-200 hover:shadow-sm hover:dark:border-immich-dark-primary/25 dark:hover:bg-immich-dark-primary/20"
+          class="rounded-xl border-2 border-transparent p-2 transition-all hover:border-immich-primary/50 hover:bg-gray-200 hover:shadow-sm hover:dark:border-immich-dark-primary/25 dark:hover:bg-immich-dark-primary/20 {selection.active
+            ? 'select-none'
+            : ''}"
         >
-          <PeopleCard {person} onMergePeople={() => handleMergePeople(person)} />
+          <PeopleCard
+            {person}
+            onMergePeople={() => handleMergePeople(person)}
+            selectMode={selection.active}
+            selected={selection.has(person.id)}
+            onSelect={(event) => selection.click(person.id, shownIds, event)}
+          />
 
           <input
             type="text"
@@ -273,6 +492,28 @@
         </div>
       {/snippet}
     </PeopleInfiniteScroll>
+    {#if shownPeople.length === 0 && canLoadMore && !query.isError}
+      <!-- nobody to show yet, and more is on its way: never an empty frame -->
+      <div class="flex w-full justify-center p-8">
+        <LoadingSpinner />
+      </div>
+    {/if}
+  {:else if filtering && !searchName && countVisiblePeople > 0}
+    <div class="flex min-h-[calc(66vh-11rem)] w-full place-content-center items-center dark:text-white">
+      <div class="flex flex-col content-center items-center gap-4 text-center">
+        <Icon icon={mdiAccountOff} size="3.5em" />
+        <p class="line-clamp-2 max-w-lg overflow-hidden text-3xl font-medium">{$t('people_all_filtered_out')}</p>
+        <Button
+          size="small"
+          variant="outline"
+          color="secondary"
+          shape="round"
+          onclick={() => peopleViewFilter.set({ hideUnnamed: false, hideNamed: false })}
+        >
+          {$t('show_all_people')}
+        </Button>
+      </div>
+    </div>
   {:else}
     <div class="flex min-h-[calc(66vh-11rem)] w-full place-content-center items-center dark:text-white">
       <div class="flex flex-col content-center items-center text-center">
@@ -283,6 +524,33 @@
       </div>
     </div>
   {/if}
+  {#if filtering && query.isError && canLoadMore}
+    <div class="flex flex-col items-center gap-3 py-8 text-center dark:text-white" role="alert">
+      <p>{$t('errors.failed_to_load_people')}</p>
+      <Button
+        size="small"
+        variant="outline"
+        color="secondary"
+        shape="round"
+        disabled={query.isFetching}
+        onclick={() => query.fetchNextPage()}
+      >
+        {$t('retry')}
+      </Button>
+    </div>
+  {/if}
 </UserPageLayout>
 
 <PersonPhotoPreview />
+
+<header>
+  {#if selection.active && selectedPeople.length > 0}
+    <PeopleSelectBar
+      count={selectedPeople.length}
+      {deleteBlockedReason}
+      onMerge={handleBulkMerge}
+      onDelete={handleBulkDelete}
+      onCancel={handleCancelSelect}
+    />
+  {/if}
+</header>

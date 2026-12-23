@@ -1,5 +1,5 @@
 import type { PersonResponseDto } from '@immich/sdk';
-import { searchNameLocal } from './person';
+import { isNamed, searchNameLocal, uniquePeople, withoutNamedPeople } from './person';
 
 const makePerson = (overrides: Partial<PersonResponseDto> = {}): PersonResponseDto => ({
   id: 'person-1',
@@ -117,5 +117,41 @@ describe('searchNameLocal with personId exclusion', () => {
     const result = searchNameLocal('amelie', people, 10, '1');
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('2');
+  });
+});
+
+describe('isNamed', () => {
+  it('should treat a missing, empty or whitespace-only name as unnamed', () => {
+    for (const name of [null, undefined, '', ' '.repeat(3), ' ' + String.fromCodePoint(9, 10) + ' ']) {
+      expect(isNamed({ name: name as string })).toBe(false);
+    }
+  });
+
+  it('should treat a name with text as named', () => {
+    expect(isNamed({ name: 'Alice' })).toBe(true);
+    expect(isNamed({ name: ' Alice ' })).toBe(true);
+  });
+});
+
+describe('withoutNamedPeople', () => {
+  const named = makePerson({ id: 'named', name: 'Alice' });
+  const unnamed = makePerson({ id: 'unnamed', name: '' });
+  const blank = makePerson({ id: 'blank', name: '  ' });
+
+  it('should keep only people without a name', () => {
+    expect(withoutNamedPeople([named, unnamed, blank])).toEqual([unnamed, blank]);
+  });
+
+  it('should return an empty list when everyone is named', () => {
+    expect(withoutNamedPeople([named])).toEqual([]);
+  });
+});
+
+describe('uniquePeople', () => {
+  it('should keep the first occurrence of each id in order', () => {
+    const first = makePerson({ id: 'a', name: 'first' });
+    const other = makePerson({ id: 'b' });
+    const duplicate = makePerson({ id: 'a', name: 'second' });
+    expect(uniquePeople([first, other, duplicate])).toEqual([first, other]);
   });
 });

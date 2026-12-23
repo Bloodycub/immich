@@ -1,5 +1,6 @@
 <script lang="ts">
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
+  import { peopleViewFilter } from '#lib/managers/people-view-filter.svelte.ts';
   import PeopleFilterUserPicker from '#lib/modals/PeopleFilterUserPicker.svelte';
   import { createQuery } from '#lib/queries/client.ts';
   import { getClusterGroupUsersQuery } from '#lib/queries/cluster-group.query.ts';
@@ -20,6 +21,8 @@
   let sharedWithId = $state(untrack(() => filter.sharedWithId ?? ''));
   let isFavorite = $state(untrack(() => filter.isFavorite));
   let isHidden = $state(untrack(() => filter.isHidden));
+  let hideUnnamed = $state(untrack(() => peopleViewFilter.hideUnnamed));
+  let hideNamed = $state(untrack(() => peopleViewFilter.hideNamed));
   const query = createQuery(() => getClusterGroupUsersQuery(authManager.user.clusterGroupId));
   const users = $derived((query.data ?? []).filter(({ id }) => id !== authManager.user.id));
 
@@ -80,9 +83,13 @@
     sharedWithId = '';
     isFavorite = undefined;
     isHidden = undefined;
+    hideUnnamed = false;
+    hideNamed = false;
   };
 
   const onSubmit = () => {
+    // a view setting: remembered in this browser, not part of the query
+    peopleViewFilter.set({ hideUnnamed, hideNamed });
     onClose({ sharedById: sharedById || undefined, sharedWithId: sharedWithId || undefined, isFavorite, isHidden });
   };
 </script>
@@ -125,6 +132,22 @@
         aria-labelledby="people-filter-favorite-label"
         bind:checked={() => isFavorite === true, () => (isFavorite = cycle(isFavorite))}
         indeterminate={isFavorite === undefined}
+      />
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <Label id="people-filter-named-only-label" for="people-filter-named-only">{$t('hide_unnamed_people')}</Label>
+      <Checkbox
+        id="people-filter-named-only"
+        aria-labelledby="people-filter-named-only-label"
+        bind:checked={hideUnnamed}
+      />
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <Label id="people-filter-hide-named-label" for="people-filter-hide-named">{$t('hide_named_people')}</Label>
+      <Checkbox
+        id="people-filter-hide-named"
+        aria-labelledby="people-filter-hide-named-label"
+        bind:checked={hideNamed}
       />
     </div>
     <div class="flex items-center justify-between gap-2">

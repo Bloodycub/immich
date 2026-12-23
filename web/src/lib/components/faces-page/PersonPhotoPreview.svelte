@@ -1,14 +1,17 @@
 <script lang="ts">
   import { facePreviewManager, type FacePreviewStatus } from '#lib/managers/face-preview-manager.svelte.ts';
+  import type { PersonPhoto } from '#lib/utils/person-photo.ts';
   import { t } from 'svelte-i18n';
 
   const MAX_WIDTH = 480;
   const MAX_HEIGHT = 360;
   const POINTER_OFFSET = 16;
   const VIEWPORT_MARGIN = 4;
+  // the popup's p-1.5 on both sides
+  const POPUP_PADDING = 12;
 
   const statusMessages = {
-    loading: 'face_preview_loading',
+    loading: 'loading',
     photo_failed: 'face_preview_photo_failed',
     no_photo: 'face_preview_no_photo',
     not_ready: 'face_preview_not_ready',
@@ -21,16 +24,23 @@
   let innerHeight = $state(0);
   let popupWidth = $state(0);
   let popupHeight = $state(0);
-  let loaded = $state<{ src: string; width: number; height: number }>();
+  let loaded = $state.raw<{ photo: PersonPhoto; width: number; height: number }>();
+  let previewReady = $state.raw<PersonPhoto>();
 
   const hovered = $derived(facePreviewManager.hovered);
   const photo = $derived(hovered?.view.photo);
   const status = $derived(hovered?.view.status);
+  // the small thumbnail shows at once; the large preview replaces it once it has loaded
+  const shownSrc = $derived(photo && (photo.thumbnailSrc && previewReady !== photo ? photo.thumbnailSrc : photo.src));
   const size = $derived.by(() => {
-    if (!photo || loaded?.src !== photo.src) {
+    if (!photo || loaded?.photo !== photo) {
       return;
     }
-    const scale = Math.min(MAX_WIDTH / loaded.width, MAX_HEIGHT / loaded.height);
+    // the popup (image plus padding) must also fit a small window; innerWidth is 0 until measured
+    const maxWidth = innerWidth > 0 ? Math.min(MAX_WIDTH, innerWidth - 2 * VIEWPORT_MARGIN - POPUP_PADDING) : MAX_WIDTH;
+    const maxHeight =
+      innerHeight > 0 ? Math.min(MAX_HEIGHT, innerHeight - 2 * VIEWPORT_MARGIN - POPUP_PADDING) : MAX_HEIGHT;
+    const scale = Math.min(Math.max(maxWidth, 1) / loaded.width, Math.max(maxHeight, 1) / loaded.height);
     return { width: Math.round(loaded.width * scale), height: Math.round(loaded.height * scale) };
   });
 
@@ -49,9 +59,23 @@
     return { left, top };
   });
 
+  // fetched only while hovered; clearing src on cleanup cancels the download when the hover ends
+  $effect(() => {
+    const current = photo;
+    if (!current?.thumbnailSrc) {
+      return;
+    }
+    const image = new Image();
+    image.addEventListener('load', () => (previewReady = current));
+    image.src = current.src;
+    return () => {
+      image.src = '';
+    };
+  });
+
   const handleLoad = (image: HTMLImageElement) => {
-    if (photo) {
-      loaded = { src: photo.src, width: image.naturalWidth, height: image.naturalHeight };
+    if (photo && loaded?.photo !== photo) {
+      loaded = { photo, width: image.naturalWidth, height: image.naturalHeight };
     }
   };
 
@@ -86,7 +110,7 @@
     {#if photo}
       <div class="relative overflow-hidden rounded-md leading-none" class:hidden={!size}>
         <img
-          src={photo.src}
+          src={shownSrc}
           alt=""
           class="block"
           style:width={size ? `${size.width}px` : undefined}

@@ -5,6 +5,7 @@
 <script lang="ts">
   import { clickOutside } from '#lib/actions/click-outside.ts';
   import NotificationPanel from '#lib/components/shared-components/navigation-bar/NotificationPanel.svelte';
+  import SettingsSearch from '#lib/components/shared-components/navigation-bar/SettingsSearch.svelte';
   import SearchBar from '#lib/components/shared-components/search-bar/SearchBar.svelte';
   import SkipLink from '#lib/elements/SkipLink.svelte';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
@@ -38,6 +39,7 @@
   const hasUnreadNotifications = $derived(unreadCount > 0);
 
   const { Cast } = $derived(getGlobalActions($t));
+  const isUserSettings = $derived(page.url.pathname === Route.userSettings());
 </script>
 
 <svelte:window bind:innerWidth />
@@ -75,7 +77,11 @@
     </div>
     <div class="flex justify-between gap-4 pe-6 lg:gap-8">
       <div class="hidden w-full max-w-5xl flex-1 sm:block tall:ps-0">
-        <SearchBar grayTheme={true} />
+        {#if isUserSettings}
+          <SettingsSearch />
+        {:else}
+          <SearchBar grayTheme={true} />
+        {/if}
       </div>
 
       <section class="flex w-full place-items-center justify-end gap-1 sm:w-auto md:gap-2">

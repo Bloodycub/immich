@@ -1,3 +1,4 @@
+import { hideNamedPeople } from '#lib/managers/hide-named-people.svelte.ts';
 import { queryClient } from '#lib/queries/client.ts';
 import { getPersonQuery } from '#lib/queries/person.query.ts';
 import { Route } from '#lib/route.ts';
@@ -379,4 +380,22 @@ test('keeps a typed name when renamed elsewhere', async ({ data, router, render,
   await userEvent.keyboard('{Enter}');
   await settle();
   expect(api.updatePerson).toHaveBeenCalledWith({ params: { id: person.id }, body: { name: 'Ariel typed' } });
+});
+
+test('hide named people hides named people in the merge picker', async ({ data, router, render, settle, app }) => {
+  hideNamedPeople.enabled = true;
+  onTestFinished(() => {
+    hideNamedPeople.enabled = false;
+    localStorage.removeItem('hide-named-people');
+  });
+  const person = factory.person({ name: 'Alice' });
+  data.addPeople([factory.person({ name: 'Bob' }), factory.person({ name: 'Carol' }), factory.person({ name: '' })]);
+  await showPerson({ data, router, render, settle }, person);
+
+  await app.person.menuButton.click();
+  await app.person.menuItem('merge_people').click();
+  await settle();
+
+  await expect.element(app.person.face('Bob')).not.toBeInTheDocument();
+  await expect.element(app.person.face('Carol')).not.toBeInTheDocument();
 });

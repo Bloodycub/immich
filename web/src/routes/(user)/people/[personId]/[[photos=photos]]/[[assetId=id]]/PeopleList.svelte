@@ -1,5 +1,6 @@
 <script lang="ts">
   import PeopleSearch from '#lib/components/faces-page/PeopleSearch.svelte';
+  import { withoutNamedPeople } from '#lib/utils/person.ts';
   import { type PersonResponseDto } from '@immich/sdk';
   import { IconButton } from '@immich/ui';
   import { mdiSwapVertical } from '@mdi/js';
@@ -12,15 +13,19 @@
     peopleToNotShow: PersonResponseDto[];
     onSelect: (person: PersonResponseDto) => void;
     handleSearch?: (sortFaces: boolean) => void;
+    hideNamed?: boolean;
   }
 
-  let { screenHeight, people, peopleToNotShow, onSelect, handleSearch }: Props = $props();
+  let { screenHeight, people, peopleToNotShow, onSelect, handleSearch, hideNamed = false }: Props = $props();
   let searchedPeopleLocal: PersonResponseDto[] = $state([]);
   let sortBySimilarirty = $state(false);
   let name = $state('');
 
+  // Same rule as the People page: a name search still lists its named matches, so the toggle only applies to the
+  // unsearched list. Selected people and the current person are never in this list (peopleToNotShow), they stay
+  // visible above it.
   const showPeople = $derived(
-    (name ? searchedPeopleLocal : people).filter((person) =>
+    (name ? searchedPeopleLocal : hideNamed ? withoutNamedPeople(people) : people).filter((person) =>
       peopleToNotShow.every((unselectedPerson) => unselectedPerson.id !== person.id),
     ),
   );
