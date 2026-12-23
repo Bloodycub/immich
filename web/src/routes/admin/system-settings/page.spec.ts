@@ -30,6 +30,38 @@ describe('user settings', () => {
   });
 });
 
+describe('collapse all', () => {
+  const collapseAll = () => page.getByRole('button', { name: 'collapse_all', exact: true }).first();
+
+  test.beforeEach(async ({ router, render }) => {
+    await router.goto(Route.systemSettings());
+    await render(Page, load);
+  });
+
+  test('is not shown while every section is closed', async () => {
+    await expect.element(page.getByRole('button', { name: 'admin.user_settings', exact: false })).toBeVisible();
+
+    await expect.element(collapseAll()).not.toBeInTheDocument();
+  });
+
+  test('is shown once a section is open', async ({ app }) => {
+    await app.admin.settings.open('admin.user_settings');
+
+    await expect.element(collapseAll()).toBeVisible();
+  });
+
+  test('closes the open sections and disappears again', async ({ app, settle }) => {
+    await app.admin.settings.open('admin.user_settings');
+    await expect.element(app.admin.settings.numberInput).toBeVisible();
+
+    await collapseAll().click();
+    await settle();
+
+    await expect.element(app.admin.settings.numberInput).not.toBeInTheDocument();
+    await expect.element(collapseAll()).not.toBeInTheDocument();
+  });
+});
+
 describe('transcoding settings', () => {
   test('the target codecs stay accepted and cannot be unchecked', async ({ router, render, app }) => {
     await router.goto(Route.systemSettings());

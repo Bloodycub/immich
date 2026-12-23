@@ -9,7 +9,7 @@ to the automated tests listed at the end.
 3. [Merge picker](#3-merge-picker): Hide named people, selected people listed first.
 4. [Show & hide people](#4-show--hide-people-peoplemanage): the eye menu filters instantly; Done saves only the
    people you clicked.
-5. [Settings search and Collapse all](#5-search-in-user-settings) on the user settings page.
+5. [Settings search and Collapse all](#5-search-in-user-settings) on the user and admin settings pages.
 6. [Trash retention quick setting](#6-trash-retention-quick-setting) for admins.
 7. [Robustness](#7-robustness): a corrupt saved browser setting no longer breaks a page.
 
@@ -116,6 +116,8 @@ Screenshots use generated illustrations and demo data only.
 
 - A **Collapse all** button in the Settings page header (next to "Show keyboard shortcuts"; in the overflow menu on
   small screens) closes every open section, including nested ones, in one click.
+- The same **Collapse all** button is on Administration > Settings, in the page header next to "Copy to clipboard". It
+  is shown only while a section is open, and sits in the overflow menu on small screens.
 
 ## 6. Trash retention quick setting
 
@@ -133,7 +135,7 @@ Screenshots use generated illustrations and demo data only.
 
 ## Testing
 
-- Unit/component tests (vitest browser mode) cover each item above; last full run: 105 files, 1329 tests, all passing.
+- Unit/component tests (vitest browser mode) cover each item above; last full run: 105 files, 1332 tests, all passing.
 - Browser end-to-end checks ran against a real library with every write request intercepted, so no data changed,
   and again against a fully mocked API (no server data involved) with a synthetic 20,000-person library: menu
   clicks update the grid in about 15-150 ms with no server writes.

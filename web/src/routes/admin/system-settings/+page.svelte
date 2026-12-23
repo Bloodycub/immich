@@ -3,16 +3,18 @@
   import AdminPageLayout from '#lib/components/layouts/AdminPageLayout.svelte';
   import SettingAccordion from '#lib/components/shared-components/settings/SettingAccordion.svelte';
   import SearchBar from '#lib/elements/SearchBar.svelte';
+  import { accordionManager } from '#lib/managers/accordion-manager.svelte.ts';
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getAdminConfigQuery } from '#lib/queries/config-admin.query.ts';
   import { getSystemConfigActions } from '#lib/services/system-config.service.ts';
-  import { CommandPaletteDefaultProvider, Container } from '@immich/ui';
+  import { CommandPaletteDefaultProvider, Container, type ActionItem } from '@immich/ui';
   import {
     mdiAccountOutline,
     mdiBackupRestore,
     mdiBellOutline,
     mdiBookshelf,
     mdiClockOutline,
+    mdiCollapseAllOutline,
     mdiDatabaseOutline,
     mdiFileCheckOutline,
     mdiFileDocumentOutline,
@@ -211,11 +213,19 @@
   );
 
   const { CopyToClipboard, Upload, Download } = $derived(getSystemConfigActions($t, config));
+
+  // Shown only while a section is open; closes every open section, nested ones too.
+  const CollapseAll: ActionItem = $derived({
+    title: $t('collapse_all'),
+    icon: mdiCollapseAllOutline,
+    onAction: () => accordionManager.closeAll(),
+    $if: () => accordionManager.hasOpen,
+  });
 </script>
 
 <CommandPaletteDefaultProvider name={$t('admin.system_settings')} actions={[CopyToClipboard, Upload, Download]} />
 
-<AdminPageLayout breadcrumbs={[{ title: data.meta.title }]} actions={[CopyToClipboard, Download, Upload]}>
+<AdminPageLayout breadcrumbs={[{ title: data.meta.title }]} actions={[CollapseAll, CopyToClipboard, Download, Upload]}>
   <Container size="large" center>
     <div>
       <SearchBar placeholder={$t('search_settings')} bind:name={searchQuery} showLoadingSpinner={false} />
