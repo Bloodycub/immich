@@ -1,6 +1,17 @@
 # Fork changes (web)
 
-> **All features have been tested by hand** on a real library, in addition to the automated tests listed at the end.
+**What this fork adds.** Every feature below has been **tested by hand on a real library and works**, in addition
+to the automated tests listed at the end.
+
+1. [Face preview on hover](#1-face-preview-on-hover): see a photo of an unnamed person before naming or merging.
+2. [People page](#2-people-page-people): Hide unnamed / Hide named filter, and select mode with bulk merge and
+   bulk delete.
+3. [Merge picker](#3-merge-picker): Hide named people, selected people listed first.
+4. [Show & hide people](#4-show--hide-people-peoplemanage): the eye menu filters instantly; Done saves only the
+   people you clicked.
+5. [Settings search and Collapse all](#5-search-in-user-settings) on the user settings page.
+6. [Trash retention quick setting](#6-trash-retention-quick-setting) for admins.
+7. [Robustness](#7-robustness): a corrupt saved browser setting no longer breaks a page.
 
 Personal fork of [Immich](https://github.com/immich-app/immich). This branch (`feat/web-face-preview-on-hover`,
 based on v4.0.1) adds tools for cleaning up faces in large libraries and a few settings shortcuts. It is **not** an
