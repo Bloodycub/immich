@@ -5,7 +5,8 @@ import { goto } from '$app/navigation';
 import { page } from '$app/state';
 
 class AccordionManager {
-  // needs to be derived since `page.url.searchParams` isn't actually initialized by the time this class gets instantiated.
+  // needs to be derived since `page.url.searchParams` isn't actually initialized by the time this class gets
+  // instantiated.
   #searchParams = $derived(new SvelteURLSearchParams([...page.url.searchParams.entries()]));
   #state = $derived(
     new SvelteSet(
@@ -39,7 +40,7 @@ class AccordionManager {
     this.#refreshSearchParams();
   }
 
-  /** Opens several accordions (e.g. a section and its nested ones) with a single navigation. */
+  /** Opens several accordions at once, for example a section and the ones nested in it, with a single navigation. */
   openMany(keys: string[]) {
     for (const key of keys) {
       this.#state.add(key);
@@ -47,7 +48,7 @@ class AccordionManager {
     this.#refreshSearchParams();
   }
 
-  /** Closes every open accordion, nested ones included, and drops the `isOpen` parameter (replaces the history entry). */
+  /** Closes every open accordion, including nested ones, and removes the `isOpen` query parameter. */
   closeAll() {
     this.#state.clear();
     this.#refreshSearchParams();

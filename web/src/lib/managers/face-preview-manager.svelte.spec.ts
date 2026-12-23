@@ -37,7 +37,7 @@ const memoryStorage = (initial?: string) => {
   return { storage, saved };
 };
 
-// lookups that stay open until the test settles them
+// Lookups that stay open until the test settles them itself.
 const pendingLookups = ({ rejectOnAbort = false } = {}) => {
   const lookups: { personId: string; signal?: AbortSignal; settle: (result: PersonPhotoResult) => void }[] = [];
   vi.mocked(findPersonPhoto).mockImplementation(
@@ -56,7 +56,7 @@ describe('facePreviewManager', () => {
   let manager: ReturnType<typeof createFacePreviewManager>;
   let store: ReturnType<typeof memoryStorage>;
 
-  // a new page load: a fresh manager over the same storage
+  // Simulates a new page load: a fresh manager over the same storage.
   const reload = (next = store) => {
     manager.enabled = false;
     store = next;
@@ -64,7 +64,8 @@ describe('facePreviewManager', () => {
     manager.enabled = true;
   };
 
-  // the person's updatedAt reaches the manager when its face is observed (detached, so nothing preloads)
+  // The manager learns a person's updatedAt (the person's version) when its face element is observed. The element is
+  // not attached to the page, so nothing is preloaded.
   const track = (personId: string, updatedAt?: string) =>
     manager.observe(document.createElement('div'), personId, updatedAt);
 
@@ -105,7 +106,7 @@ describe('facePreviewManager', () => {
     vi.setSystemTime(new Date(startTime.getTime() + 31_000));
     await hover(personId);
     await vi.waitFor(() => expect(api.searchAssets.calls).toHaveLength(2));
-    // let the 502 settle so it is not recorded after the test
+    // Wait for the 502 (bad gateway) error to be handled, so it is not recorded after the test has ended.
     await vi.waitFor(() => expect(manager.hovered?.view.status).toBe('unreachable'));
   });
 
@@ -149,7 +150,8 @@ describe('facePreviewManager', () => {
     await hover(personId);
     await vi.waitFor(() => expect(manager.hovered?.view.status).toBe('busy'));
     manager.hide();
-    // the 30 s timer fires with nothing hovered, so only the hover below can re-arm a retry for the park's end
+    // The 30 second retry timer fires while nothing is hovered, so only the hover below can set up a retry for the end
+    // of the park.
     await vi.advanceTimersByTimeAsync(31_000);
 
     await hover(personId);
@@ -248,7 +250,7 @@ describe('facePreviewManager', () => {
     const lookups = pendingLookups({ rejectOnAbort: true });
     const people = Array.from({ length: 5 }, () => factory.person().id);
 
-    // more hovers than slots: every abort must release its slot or the later ones would wait
+    // There are more hovers than slots. Every aborted hover must release its slot, otherwise the later ones would wait.
     for (const personId of people) {
       await hover(personId);
     }
@@ -276,10 +278,10 @@ describe('facePreviewManager', () => {
     for (const personId of people.slice(0, 4)) {
       await hover(personId);
     }
-    // the 4th has to wait for a free slot; the first three still hold theirs
+    // The 4th hover has to wait for a free slot, because the first three still hold theirs.
     expect(lookups.map((lookup) => lookup.personId)).toEqual(people.slice(0, 3));
 
-    // moving on drops the waiting 4th; the 5th takes the first slot that frees up
+    // Moving on drops the waiting 4th hover. The 5th takes the first slot that becomes free.
     await hover(people[4]);
     lookups[0].settle({ photo });
     await vi.advanceTimersByTimeAsync(0);
@@ -300,7 +302,7 @@ describe('facePreviewManager', () => {
       return id;
     });
 
-    // at most 2 preloads at once, however many faces are visible
+    // At most 2 preloads run at once, however many faces are visible.
     await vi.waitFor(() => expect(lookups).toHaveLength(2));
     await vi.advanceTimersByTimeAsync(100);
     expect(lookups).toHaveLength(2);
@@ -323,7 +325,8 @@ describe('facePreviewManager', () => {
     for (const element of elements) {
       manager.unobserve(element);
     }
-    // quadratic teardown took over 2 s for this many cards, linear takes a few ms
+    // Removing this many cards must stay fast. A rescan per card (quadratic work) took over 2 seconds, the current
+    // approach (linear work) takes a few milliseconds.
     expect(performance.now() - started).toBeLessThan(500);
   });
 
@@ -420,7 +423,7 @@ describe('facePreviewManager', () => {
 
       reload();
       track(personId, 'v1');
-      // the hover starts one intent delay after show()
+      // The lookup starts one hover intent delay after show() is called.
       vi.setSystemTime(new Date(savedAt + DAY_MS - HOVER_INTENT_MS - 1));
       await hover(personId);
       expect(manager.hovered?.view.photo).toEqual(photo);
@@ -443,7 +446,7 @@ describe('facePreviewManager', () => {
         track(personId, 'v1');
         await hover(personId);
         await vi.waitFor(() => expect(manager.hovered?.view.status).toBe(failure));
-        // transient failures back off the whole manager
+        // A temporary failure pauses all lookups, so move the clock past the pause before the next failure.
         vi.setSystemTime(new Date(Date.now() + 400_000));
       }
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
@@ -463,7 +466,7 @@ describe('facePreviewManager', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
 
       expect(store.storage.setItem).not.toHaveBeenCalled();
-      // in memory it is kept for the session
+      // It is not stored, but it stays in memory for the rest of the session.
       await hover(personId);
       expect(manager.hovered?.view.photo).toBe(withoutBox);
       expect(findPersonPhoto).toHaveBeenCalledTimes(1);
@@ -536,7 +539,8 @@ describe('facePreviewManager', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
       expect(store.saved()[personId].photo.src).toBe('fresh.jpg');
 
-      // the fresh photo is not a restored one: failing too ends in a message, not another lookup
+      // The fresh photo did not come from storage, so if it also fails to load, a message is shown instead of another
+      // lookup.
       manager.reportPhotoFailed(personId, fresh);
       expect(manager.hovered?.view.status).toBe('photo_failed');
       expect(findPersonPhoto).toHaveBeenCalledTimes(2);
@@ -554,7 +558,7 @@ describe('facePreviewManager', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
       expect(store.saved()[personId]).toBeUndefined();
 
-      // the next hover looks the person up again instead of showing the same broken photo
+      // The next hover looks the person up again instead of showing the same broken photo.
       const fresh = { src: 'fresh.jpg', box: photo.box };
       vi.mocked(findPersonPhoto).mockResolvedValueOnce({ photo: fresh });
       manager.hide();
@@ -677,7 +681,7 @@ describe('facePreviewManager', () => {
         signIn('user-1');
         const personId = factory.person().id;
         await lookUpAndSave(personId);
-        // the same user signing in again keeps the lookups
+        // The same user signing in again keeps the stored lookups.
         reload();
         signIn('user-1');
         track(personId, 'v1');
@@ -685,7 +689,7 @@ describe('facePreviewManager', () => {
         expect(manager.hovered?.view.photo).toEqual(photo);
         expect(findPersonPhoto).toHaveBeenCalledTimes(1);
 
-        // an external (OAuth) logout and another account on the same browser
+        // An external (OAuth) logout was followed by another account signing in on the same browser.
         reload();
         signIn('user-2');
         track(personId, 'v1');
@@ -700,7 +704,7 @@ describe('facePreviewManager', () => {
         const personId = factory.person().id;
         await lookUpAndSave(personId);
 
-        // client-side navigation: the manager is created late and never saw the sign-in event
+        // After client-side navigation the manager is created late and never saw the sign-in event.
         authManager.setUser(factory.user({ id: 'user-2' }));
         authManager.setPreferences(factory.preferences());
         try {
@@ -720,7 +724,7 @@ describe('facePreviewManager', () => {
         const second = factory.person().id;
         await lookUpAndSave(first);
 
-        // another tab (same storage) stores a second person while this one still has a pending save
+        // Another tab (sharing the same storage) stores a second person while this tab still has a save pending.
         const other = createFacePreviewManager(store.storage);
         other.enabled = true;
         const third = factory.person().id;
@@ -750,7 +754,7 @@ describe('facePreviewManager', () => {
         await hover(personId);
         await vi.waitFor(() => expect(manager.hovered?.view.photo).toBe(photo));
 
-        // the other tab logs out before the 2 s save
+        // The other tab logs out before this tab's save, which is delayed by 2 seconds.
         store.storage.removeItem(LOOKUPS_KEY);
         store.storage.removeItem('face-preview-lookups-user');
         await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);

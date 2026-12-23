@@ -14,7 +14,7 @@
   type Props = {
     person: PersonResponseDto;
     onMergePeople: () => void;
-    /** select mode: a click ticks the card instead of opening the person */
+    /** In select mode a click selects the card instead of opening the person. */
     selectMode?: boolean;
     selected?: boolean;
     onSelect?: (event: MouseEvent) => void;
@@ -39,7 +39,8 @@
 </script>
 
 {#snippet face()}
-  <!-- Unnamed people only: the popup may show a different photo than the one the thumbnail was cut from -->
+  <!-- Only unnamed people get a face preview: the popup may show a different photo than the one the thumbnail was cut
+       from. -->
   <div
     class="@container relative size-full rounded-xl brightness-95 filter {selected ? 'ring-4 ring-primary' : ''}"
     {@attach isNamed(person) ? undefined : facePreview(person.id, person.updatedAt)}

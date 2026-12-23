@@ -73,8 +73,8 @@ export class PersistedLocalStorage<T> extends PersistedBase<T> {
           return;
         }
 
-        // a value that cannot be read (storage blocked, text that is not what was written) is the same as no value:
-        // it must never stop the page that asked for it from loading
+        // A value that cannot be read (storage is blocked, or the text is not what was written) counts as no value.
+        // It must never stop the page that asked for it from loading.
         try {
           const item = localStorage.getItem(key) ?? undefined;
           if (item === undefined) {
@@ -93,11 +93,11 @@ export class PersistedLocalStorage<T> extends PersistedBase<T> {
       },
       write: (key: string, value: T) => {
         if (browser) {
-          // storage can be full or blocked: the value is still kept in memory
+          // Storage can be full or blocked. The value is still kept in memory.
           try {
             localStorage.setItem(key, serializer.stringify(value));
           } catch {
-            // nothing to do
+            // Ignore the error: the value then lives in memory only.
           }
         }
       },

@@ -39,7 +39,7 @@ describe('PeopleViewFilterSettings', () => {
     filter.set({ hideUnnamed: true, hideNamed: false });
     expect(stored()).toEqual({ hideUnnamed: true, hideNamed: false });
     expect(filter.matches({ name: 'Alice' })).toBe(true);
-    // a name of spaces is no name
+    // A name made only of spaces counts as no name.
     expect(filter.matches({ name: '  ' })).toBe(false);
     expect(filter.active).toBe(true);
     expect(filter.everything).toBe(false);

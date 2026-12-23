@@ -19,7 +19,8 @@ const BROWSER_VIEWABLE_MIME_TYPES = new Set([
 
 export type FaceBox = { x: number; y: number; width: number; height: number };
 
-// thumbnailSrc is the small image already known to load; src (the large one) is only fetched when shown
+// thumbnailSrc is the small image that is already known to load. src is the larger preview, which is only fetched
+// when the popup is shown.
 export type PersonPhoto = { src: string; thumbnailSrc?: string; box: FaceBox | null };
 
 export type TransientFailure = 'unauthorized' | 'busy' | 'unreachable';
@@ -96,7 +97,7 @@ const loadFaceBox = async (assetId: string, personId: string, signal?: AbortSign
   try {
     const faces = await getFaces({ id: assetId }, { signal: requestSignal(signal) });
     const face = faces.find((candidate) => candidate.person?.id === personId);
-    // faces without recorded dimensions (0/missing) would turn the fractions into NaN/Infinity styles
+    // A face without recorded image dimensions (zero or missing) would turn the fractions into NaN or Infinity.
     if (!face || !face.imageWidth || !face.imageHeight) {
       return null;
     }
@@ -107,7 +108,7 @@ const loadFaceBox = async (assetId: string, personId: string, signal?: AbortSign
       height: (face.boundingBoxY2 - face.boundingBoxY1) / face.imageHeight,
     };
   } catch (error) {
-    // an abort must not be cached as "photo without a box"
+    // An abort must not be mistaken for "photo without a face box", because that result would be cached.
     if (signal?.aborted) {
       throw error;
     }
@@ -124,7 +125,7 @@ export const findPersonPhoto = async (
   try {
     return await lookUp(personId, { deep, signal, loadImage, now });
   } catch (error) {
-    // the caller gave up on purpose; that is not a server failure
+    // The caller cancelled the lookup on purpose, so this is not a server failure.
     if (signal?.aborted) {
       throw error;
     }
@@ -153,7 +154,7 @@ const lookUp = async (
   };
 
   let found: { asset: AssetResponseDto; src: string; thumbnailSrc?: string } | undefined;
-  // Probe with the small thumbnail only; the large preview is left for the popup to fetch on hover
+  // Only test-load the small thumbnail. The larger preview is left for the popup to fetch when the face is hovered.
   const probeDeadline = now() + PROBE_BUDGET_MS;
   for (const asset of assets.items) {
     if (now() > probeDeadline) {

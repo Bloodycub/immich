@@ -279,8 +279,8 @@
     }
   };
 
-  // Leaving the merge picker without merging: if it was opened from another page (?action=merge, e.g. the
-  // People page) go back there; if it was opened from this person's menu, return to the person
+  // Leaving the merge picker without merging. If it was opened from another page (?action=merge, for example the
+  // People page), go back there. If it was opened from this person's menu, return to the person.
   const handleCancelMerge = async () => {
     if (page.url.searchParams.get(QueryParameter.ACTION) === 'merge') {
       await goto(previousRoute);

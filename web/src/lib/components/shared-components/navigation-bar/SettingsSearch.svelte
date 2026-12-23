@@ -77,10 +77,11 @@
         break;
       }
       case 'Enter': {
-        // When typing with an input method (IME, e.g. for Chinese, Japanese or Korean), the first Enter only confirms
-        // the composed characters. That Enter must not also pick a search result, so it is ignored here; the next
-        // Enter picks the highlighted result as usual.
-        // eslint-disable-next-line unicorn/prefer-keyboard-event-key -- keyCode 229 is the only signal in browsers that report no isComposing
+        // With an input method (IME, for example for Chinese, Japanese or Korean), the first Enter only confirms
+        // the composed characters. It must not also pick a search result, so it is ignored here. The next Enter
+        // picks the highlighted result as usual. Some browsers do not set isComposing; there, keyCode 229 is the only
+        // sign that the input method is still composing.
+        // eslint-disable-next-line unicorn/prefer-keyboard-event-key -- keyCode 229 is needed, see above
         if (event.isComposing || event.keyCode === 229) {
           break;
         }
@@ -145,7 +146,8 @@
         </li>
       {/if}
       {#each results as result, index (resultKey(result))}
-        <!-- keyboard interaction is handled by the combobox input (aria-activedescendant) -->
+        <!-- Keyboard use is handled by the combobox input, which points at the active option
+             (aria-activedescendant). -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li
           id={optionId(index)}

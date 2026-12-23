@@ -28,7 +28,8 @@
   }: Props = $props();
 </script>
 
-<!-- The preview attaches to this wrapper because a disabled button swallows pointer events -->
+<!-- The face preview is attached to this wrapper, not to the button, because a disabled button swallows pointer
+     events. -->
 <div
   {@attach showFacePreview && !isNamed(person) ? facePreview(person.id, person.updatedAt) : undefined}
   style:width={thumbnailSize ? thumbnailSize + 'px' : '100%'}

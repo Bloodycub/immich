@@ -322,7 +322,7 @@ describe('the view filter', () => {
     await expect.element(app.people.nameInput(1)).not.toBeInTheDocument();
     expect(api.updatePerson).not.toHaveBeenCalled();
     expect(api.mergePeople).not.toHaveBeenCalled();
-    // the filter is not a query parameter
+    // The view filter must not be sent to the server as a query parameter.
     expect(api.getAllPeople.calls.map((call) => Object.keys(call.params ?? {}))).toEqual([['withHidden']]);
   });
 
@@ -368,7 +368,7 @@ describe('the view filter', () => {
     await app.people.filtersButton.click();
     await expect.element(app.people.filter.hideNamedCheckbox).toBeChecked();
     await expect.element(app.people.filter.hideUnnamedCheckbox).not.toBeChecked();
-    // an open dialog would make the page of the next test inert
+    // Close the dialog, because an open dialog would make the page inert for the next test.
     await app.people.filter.saveButton.click();
   });
 
@@ -440,7 +440,7 @@ describe('the view filter', () => {
     await render(Page, load);
 
     await expect.poll(() => requestedPages(api)).toEqual([1, 2]);
-    // page 1 shows nobody and page 2 is slow: not an empty frame
+    // Page 1 shows nobody and page 2 is still loading, so a spinner shows instead of an empty frame.
     await expect.element(page.getByTestId('loading-spinner')).toBeVisible();
     await expect.element(app.people.nameInput(0)).not.toBeInTheDocument();
     await expect.element(page.getByText('people_all_filtered_out')).not.toBeInTheDocument();
@@ -458,12 +458,12 @@ describe('the view filter', () => {
     api,
     app,
   }) => {
-    // enough people that the last card is far below the first ones
+    // Enough people that the last card is far below the first ones.
     const named = Array.from({ length: 40 }, (_, index) => factory.person({ name: `Person ${index}` }));
     const last = named.at(-1)!;
     const dave = factory.person({ name: 'Dave' });
     data.addPeople([...named, dave]);
-    // what the server holds of the last person of page 1
+    // The name the server currently holds for the last person of page 1.
     let serverName = last.name;
     api.on({
       getAllPeople: ({ params = {} }) =>
@@ -478,8 +478,8 @@ describe('the view filter', () => {
     await settle();
     expect(requestedPages(api)).toEqual([1]);
 
-    // the last person loses the name: edited in place in the cache, and saved on the server, which sorts them after the
-    // named now (nothing is scrolled: the paging stays where it was)
+    // The last person loses their name. The cache is edited in place and the change is saved on the server, which now
+    // sorts them after the named people. Nothing is scrolled, so the paging stays where it was.
     queryClient.setQueryData(getAllPeoplePagesQuery({ withHidden: true }).queryKey, (data) => ({
       ...data!,
       pages: data!.pages.map((page) => ({
@@ -491,13 +491,13 @@ describe('the view filter', () => {
     await settle();
     expect(requestedPages(api)).toEqual([1]);
 
-    // load() runs again (a search, a refresh): it fetches the first page without the page's own query function
+    // Run load() again, as a search or refresh does. It fetches the first page without the page's own query function.
     const next = await load({ url } as never);
     await screen.rerender({ data: next } as never);
     await settle();
     expect(requestedPages(api)).toEqual([1, 1]);
 
-    // the first page now ends the named people: scrolling to its end asks for no further page
+    // The first page now ends the named people, so scrolling to its end must not ask for another page.
     (app.people.nameInput(named.length - 2).element() as HTMLElement).scrollIntoView({ block: 'end' });
     await settle();
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -512,7 +512,8 @@ describe('the view filter', () => {
     api,
     app,
   }) => {
-    // sorted by isFavorite desc, then named first: the unnamed non-favorite ends every named person
+    // The server sorts favorites first, then named people first. An unnamed non-favorite therefore ends all named
+    // people.
     const page1 = [
       factory.person({ name: 'Alice', isFavorite: true }),
       factory.person({ name: 'Bob' }),
@@ -527,7 +528,7 @@ describe('the view filter', () => {
     await settle();
     await expect.element(app.people.nameInput(1)).toHaveValue('Bob');
 
-    // the last card is on screen, which would ask for page 2 without the filter
+    // The last card is on screen. Without the filter this would request page 2.
     (app.people.nameInput(1).element() as HTMLElement).scrollIntoView({ block: 'end' });
     await settle();
 
@@ -548,12 +549,12 @@ describe('the view filter', () => {
     await render(Page, load);
     await settle();
 
-    // page 1 shows nobody, so page 2 is requested without any scrolling
+    // Page 1 shows nobody, so page 2 is requested without any scrolling.
     await expect.element(app.people.nameInput(0)).toHaveValue('Carol');
     expect(app.people.nameInput(1).elements()).toHaveLength(0);
     expect(requestedPages(api)).toEqual([1, 2]);
 
-    // page 3 ends with an unnamed non-favorite: nothing named can follow it
+    // Page 3 ends with an unnamed non-favorite, so no named person can follow it.
     (app.people.nameInput(0).element() as HTMLElement).scrollIntoView({ block: 'end' });
     await settle();
     await expect.poll(() => requestedPages(api)).toEqual([1, 2, 3]);
@@ -561,7 +562,7 @@ describe('the view filter', () => {
   });
 
   test('still loads hidden named people when hidden people are shown', async ({ router, render, settle, api, app }) => {
-    // hidden people sort last: a visible unnamed person does not end the named ones
+    // Hidden people sort last, so a visible unnamed person does not end the named people.
     api.on({
       getAllPeople: pagesOf({
         1: [factory.person({ name: 'Alice' }), factory.person({ name: '' })],
@@ -604,7 +605,7 @@ describe('the view filter', () => {
     api,
     app,
   }) => {
-    // every named person is hidden by the filter, and the hidden people after the visible ones are not shown either
+    // The filter hides every named person, and the hidden people after the visible ones are not shown either.
     api.on({
       getAllPeople: pagesOf({
         1: [factory.person({ name: 'Alice' }), factory.person({ name: 'Bob' })],
@@ -618,7 +619,8 @@ describe('the view filter', () => {
     await render(Page, load);
     await settle();
 
-    // page 1 shows nobody, so page 2 comes without a scroll; it holds a hidden person, and every page after it is hidden
+    // Page 1 shows nobody, so page 2 loads without a scroll. It holds a hidden person, so every later page is hidden
+    // too.
     await expect.poll(() => requestedPages(api)).toEqual([1, 2]);
     await settle();
     expect(requestedPages(api)).toEqual([1, 2]);
@@ -633,7 +635,7 @@ describe('the view filter', () => {
     api,
     app,
   }) => {
-    // the server compares the raw name with '', so '  ' comes before the unnamed ones
+    // The server compares the raw name with an empty string, so a whitespace-only name sorts before the unnamed people.
     api.on({
       getAllPeople: pagesOf({
         1: [factory.person({ name: 'Alice' }), factory.person({ name: '  ' })],
@@ -677,7 +679,7 @@ describe('the view filter', () => {
   });
 
   test('hiding a loaded person does not stop the paging', async ({ data, router, render, settle, api, app }) => {
-    // enough people that the last card is far below the first ones
+    // Enough people that the last card is far below the first ones.
     const first = ['Alice', 'Bob', 'Carol'].map((name) => factory.person({ name }));
     const filler = Array.from({ length: 40 }, (_, index) => factory.person({ name: `Person ${index}` }));
     const dave = factory.person({ name: 'Dave' });
@@ -690,7 +692,7 @@ describe('the view filter', () => {
     await settle();
     expect(requestedPages(api)).toEqual([1]);
 
-    // native clicks: with the filter on, the cards are laid out where a driven click cannot reach them
+    // Use native clicks, because with the filter on the cards are laid out where a simulated click cannot reach them.
     (app.people.cardMenuButton(1).element() as HTMLElement).click();
     await expect.element(app.people.menuItem('hide_person')).toBeVisible();
     (app.people.menuItem('hide_person').element() as HTMLElement).click();
@@ -709,7 +711,7 @@ describe('the view filter', () => {
     data.addPeople([alice, bob, carol]);
     api.on({
       getAllPeople: pagesOf({ 1: [alice, bob], 2: [carol] }),
-      // the mock store keeps the old name for null
+      // The mock store keeps the old name when the new name is null, so answer with an empty name.
       updatePerson: () => ({ json: { ...alice, name: '' } }),
     });
     peopleViewFilter.set({ hideUnnamed: true, hideNamed: false });
@@ -931,7 +933,7 @@ describe('select mode', () => {
       const alice = factory.person({ name: 'Alice' });
       const carol = factory.person({ name: 'Carol' });
       const junk = factory.person({ name: '' });
-      // like the server, answer with the target too, as a success
+      // Like the real server, include the target in the answer as a success.
       context.api.on({
         mergePeople: ({ body }) => ({
           json: [{ id: body.ids[0], success: true }, ...context.data.mergePeople(body.ids)],
@@ -988,7 +990,7 @@ describe('select mode', () => {
         json: { people, hasNextPage: false, total: 3, hidden: 0 },
       });
       api.on({
-        // the picker asks for the first 100 visible people, which the named ones fill
+        // The picker asks for the first 100 visible people, which the named people fill.
         getAllPeople: ({ params = {} }) => body(params.withHidden === false ? [alice, carol] : [alice, carol, junk]),
         mergePeople: ({ body }) => ({ json: [{ id: body.ids[0], success: true }, ...data.mergePeople(body.ids)] }),
       });
@@ -998,7 +1000,7 @@ describe('select mode', () => {
       await app.people.select.cards.nth(2).click();
       await app.people.select.mergeButton.click();
 
-      // the unnamed person has no name to read out: the button is labelled, and says it is ticked
+      // The unnamed person has no name to read out, so the button has a label and reports that it is ticked.
       const unnamed = page.getByRole('dialog').getByRole('button', { name: 'select', exact: true });
       await expect.element(unnamed).toHaveAttribute('aria-pressed', 'true');
       await unnamed.click();
@@ -1139,7 +1141,7 @@ describe('select mode', () => {
       api,
     }) => {
       const { alice, carol, junk } = await start({ data, router, render, settle, app, api }, ['Carol', 'junk']);
-      // the server refused Alice and merged into the next person it allows
+      // The server refused Alice and merged into the next person it allows.
       api.on({
         mergePeople: () => ({
           status: 200,
@@ -1185,7 +1187,7 @@ describe('select mode', () => {
       const withNina = factory.asset({ people: [junk1, nina] });
       const both = factory.asset({ people: [junk1, junk2] });
       searchByPerson(context.api, { [junk1.id]: [alone, withNina, both], [junk2.id]: [both] });
-      // the mock data has no delete of its own: merging into Nina removes the people, as the server would
+      // The mock data has no delete of its own, so merging into Nina removes the people, as the server would.
       context.api.on({
         deletePeople: ({ body }) => {
           context.data.mergePeople([nina.id, ...body.ids]);
@@ -1220,7 +1222,7 @@ describe('select mode', () => {
 
       expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [alone.id, both.id], force: false } });
       expect(api.deletePeople).toHaveBeenCalledWith({ body: { ids: [junk1.id, junk2.id] } });
-      // page numbers shift when people vanish, so the loaded pages are read again from the first
+      // Page numbers shift when people disappear, so the loaded pages must be fetched again starting from page 1.
       expect(api.getAllPeople.calls.length).toBeGreaterThan(listRequests);
       expect(api.getAllPeople.calls.at(-1)?.params?.page ?? 1).toBe(1);
       await expect.element(app.people.select.cards.first()).not.toBeInTheDocument();
@@ -1270,7 +1272,7 @@ describe('select mode', () => {
       logger,
     }) => {
       const { nina, junk1, junk2, alone, both } = await start({ data, router, render, settle, app, api });
-      // the first answer is lost, but the server deleted the first person
+      // The first response is lost, but the server did delete the first person.
       api.on({
         deletePeople: () => {
           data.mergePeople([nina.id, junk1.id]);
@@ -1295,7 +1297,7 @@ describe('select mode', () => {
       await settle();
 
       expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [alone.id, both.id], force: false } });
-      // only the people still there are counted again
+      // On the retry, only the people who still exist are counted again.
       expect(api.deleteAssets).toHaveBeenCalledWith({ body: { ids: [both.id], force: false } });
       expect(api.deletePeople).toHaveBeenCalledWith({ body: { ids: [junk2.id] } });
       expect(api.deletePeople.calls).toHaveLength(2);

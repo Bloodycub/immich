@@ -1,6 +1,6 @@
 import { PersistedLocalStorage } from '#lib/utils/persisted.ts';
 
-// remembered between visits to the merge picker
+// Whether the merge picker hides people who already have a name. The choice is remembered between visits.
 class HideNamedPeople {
   #enabled = new PersistedLocalStorage<boolean>('hide-named-people', false);
 

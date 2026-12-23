@@ -52,21 +52,21 @@
 
   let { data }: Props = $props();
 
-  // What the server last said about each person. The cache is edited in place (hide, clear a name),
-  // which moves nobody on the server, so the stop rule below reads this and not the edited cache.
-  // plain on purpose: it is filled while deriving and nothing reacts to it
+  // What the server last reported for each person. Hiding a person or clearing a name edits the cache in place, which
+  // does not change the server's sort order, so the "no more named people" check below reads this and not the cache.
+  // A plain Map on purpose: it is filled while deriving state, and nothing reacts to it directly.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const served = new Map<string, Pick<PersonResponseDto, 'isHidden' | 'isFavorite' | 'name'>>();
-  // Replaced when what the server said is replaced (a page answered, a refresh learned it again), and read by what
-  // depends on it: a plain map cannot be reacted to. remember() is called while deriving, where state is not written, so
-  // what it adds there (the person as the cache has them now) does not change it.
+  // Replaced with a new object whenever the server data above changes, so that values derived from learned() update.
+  // A plain Map cannot be reacted to. remember() also runs while deriving, where state must not be written, so the
+  // entry it adds there (the person as the cache holds them now) does not replace this.
   let servedVersion = $state.raw({});
   const remember = ({ id, isHidden, isFavorite, name }: PersonResponseDto) => {
     const state = { isHidden, isFavorite, name };
     served.set(id, state);
     return state;
   };
-  // what the server last said about a person; reading it depends on servedVersion
+  // Returns what the server last reported for a person. Reading it makes the caller depend on servedVersion.
   const learned = (person: PersonResponseDto) => {
     void servedVersion;
     return served.get(person.id) ?? remember(person);
@@ -85,8 +85,9 @@
       },
     };
   });
-  // A refresh by load() (a filter, a search) fetches the first page without remember(): what the server says about it is
-  // learned again then, so that a person changed in place meanwhile is not taken for what they were.
+  // When load() refreshes the first page (after a filter or search change), it fetches it without calling remember().
+  // Learn that page again here, so a person edited in place in the meantime is not mistaken for what the server
+  // reported.
   $effect.pre(() => {
     void data.filter;
     served.clear();
@@ -95,7 +96,7 @@
     }
     servedVersion = {};
   });
-  // pages can overlap when the list shifts between requests, and the grid is keyed by id
+  // Pages can overlap when the list shifts between requests, and the grid is keyed by id, so drop duplicates.
   const people = $derived(uniquePeople(query.data?.pages.flatMap((page) => page.people) ?? []));
   const firstPage = $derived(query.data?.pages[0]);
 
@@ -135,7 +136,7 @@
     }
   };
 
-  // withModal: Escape closing the dialog must not also end select mode
+  // Runs inside withModal so that pressing Escape to close the dialog does not also end select mode.
   const handleMerge = async () => {
     if (!editingPerson || !personMerge1 || !personMerge2) {
       return;
@@ -165,7 +166,7 @@
     await goto(Route.viewPerson(detail, { previousRoute: Route.people(), action: 'merge' }));
   };
 
-  // view-only filter, kept in this browser and never sent to the server
+  // This view filter is kept in this browser only and is never sent to the server.
   const hideUnnamed = $derived(peopleViewFilter.hideUnnamed);
   const filtering = $derived(peopleViewFilter.active);
   const hasFilter = $derived(Object.values(data.filter).some((value) => value !== undefined) || filtering);
@@ -206,23 +207,25 @@
   const shownPeople = $derived(
     filtering ? visiblePeople.filter((person) => peopleViewFilter.matches(person)) : visiblePeople,
   );
-  // The server sorts by isHidden asc, isFavorite desc, then name = '' (named first). Inside one
-  // favorite group the people without a name come last, and the sort compares the raw name, so a
-  // whitespace-only name still sorts among the named: test !name here, not isNamed.
+  // The server sorts by isHidden (ascending), then isFavorite (descending), then by whether the name is empty (named
+  // first). Within one favorite group, unnamed people come last. An unnamed favorite does not end the run, because
+  // named non-favorites follow it, unless only favorites are listed. The server compares the raw name, so a
+  // whitespace-only name still sorts among the named people: test `!name` here, not `isNamed`.
   const endsNamedRun = (person: Pick<PersonResponseDto, 'isFavorite' | 'name'>) =>
     !person.name && (!person.isFavorite || data.filter.isFavorite === true);
-  // Hidden people sort after all visible ones: when they are not shown, loading one proves the
-  // visible people are done; when they are shown, only the end of the hidden named ones counts.
+  // Hidden people sort after all visible ones. When hidden people are not listed, loading one proves that every visible
+  // person is loaded. When they are listed, only the end of the named hidden people counts.
   const noMoreNamedPeople = $derived(
     people.some((current) => {
       const person = learned(current);
       return data.filter.isHidden ? person.isHidden && endsNamedRun(person) : person.isHidden || endsNamedRun(person);
     }),
   );
-  // Hidden people sort after every visible one: once one is loaded and the hidden are not what is listed, what follows
-  // is hidden too, and no view filter makes it worth loading.
+  // Hidden people sort after every visible one. Once one is loaded while hidden people are not listed, everything after
+  // it is hidden too, so loading more is pointless whatever the view filter is.
   const hiddenLoaded = $derived(!data.filter.isHidden && people.some((current) => learned(current).isHidden));
-  // with the unnamed left out, the people after the named run are not worth loading; with everything left out, none is
+  // When unnamed people are hidden, the people after the named run are not worth loading. When the view filter hides
+  // everyone, nothing is worth loading.
   const canLoadMore = $derived(
     !!query.hasNextPage &&
       !searchName &&
@@ -231,19 +234,21 @@
       !(hideUnnamed && noMoreNamedPeople),
   );
   const countShownPeople = $derived(filtering ? (canLoadMore ? undefined : shownPeople.length) : countVisiblePeople);
-  // a page without a named person adds no card, so nothing at the end of the grid asks for the next one
+  // A page without a shown person adds no card, so no card at the end of the grid would ask for the next page.
+  // The effect below loads it instead.
   const lastPageShowsNobody = $derived((query.data?.pages.at(-1)?.people ?? []).every((person) => !isShown(person)));
 
   $effect(() => {
-    // a failed request must not retrigger itself: retry is off, so the error stays until a scroll succeeds
+    // A failed request must not trigger itself again. Retries are off, so the error stays until a scroll succeeds.
     if (filtering && canLoadMore && lastPageShowsNobody && !query.isFetching && !query.isError) {
       void query.fetchNextPage();
     }
   });
 
-  // select mode: tick people, then merge or delete them together
+  // Select mode: tick several people, then merge or delete them together.
   const selection = new PeopleSelection();
-  // Escape closes a modal and also reaches the select bar: the bar must ignore it until the key press is over
+  // Escape closes a modal and also reaches the select bar. This flag stays set until the key press is over, so the bar
+  // ignores that Escape.
   let modalOpen = false;
   const withModal = async <T,>(run: () => Promise<T>) => {
     modalOpen = true;
@@ -253,7 +258,7 @@
       setTimeout(() => (modalOpen = false), 0);
     }
   };
-  // only what is shown counts: a person that left the list (a filter, a new search) is no longer ticked
+  // Only people that are shown count as ticked: a person who left the list (after a filter or a new search) does not.
   const shownIds = $derived(shownPeople.map(({ id }) => id));
   const selectedPeople = $derived(shownPeople.filter(({ id }) => selection.has(id)));
   const deleteBlockedReason = $derived(
@@ -267,7 +272,7 @@
   };
 
   const handleSelectKeydown = (event: KeyboardEvent) => {
-    // with people ticked the select bar handles Escape itself
+    // When people are ticked, the select bar handles Escape itself.
     if (event.key === 'Escape' && selection.active && selectedPeople.length === 0) {
       handleCancelSelect();
     }
@@ -286,10 +291,11 @@
       }
       const others = people.filter(({ id }) => id !== target.id);
       const sources = others.filter((person) => canMerge(person)).map(({ id }) => id);
-      // people shared with the user cannot be merged: they are left out, stay selected, and are reported
+      // People shared with the user cannot be merged. They are left out, stay selected and are reported.
       const skipped = others.length - sources.length;
       if (sources.length === 0) {
-        // skipped people are reported; with none, the only ticked person was chosen as the target
+        // Report the skipped people. If none were skipped, the only ticked person is the target, so nothing is left to
+        // merge.
         toastManager.danger(
           skipped > 0
             ? $t('people_merge_failed_count', { values: { count: skipped } })
@@ -304,10 +310,12 @@
         {
           confirm: { prompt: $t('merge_people_prompt') },
           onSuccess: (results) => {
-            // the answer holds the target as a success too: only the sources count, and the ones refused stay selected
+            // The answer lists the target as a success too, so only the sources are counted. Refused sources stay
+            // selected.
             const { targetMerged, mergedIds, failedIds } = summarizeMerge(results, target.id);
             if (!targetMerged) {
-              // the server refused the target and merged into another person, or into none: no success to report
+              // The server refused the target and merged into another person (or into none), so there is no success to
+              // report.
               toastManager.danger($t('people_merge_target_refused'));
               return;
             }
@@ -493,7 +501,7 @@
       {/snippet}
     </PeopleInfiniteScroll>
     {#if shownPeople.length === 0 && canLoadMore && !query.isError}
-      <!-- nobody to show yet, and more is on its way: never an empty frame -->
+      <!-- Nobody to show yet but more people are loading: show a spinner instead of an empty frame. -->
       <div class="flex w-full justify-center p-8">
         <LoadingSpinner />
       </div>

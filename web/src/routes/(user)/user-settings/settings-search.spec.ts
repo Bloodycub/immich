@@ -9,7 +9,7 @@ import Page from './+page.svelte';
 import { load } from './+page.ts';
 
 const highlightSelector = '[data-settings-highlight]';
-// unit tests run without translations, so every string is its own i18n key
+// The unit tests run without translations, so every text is its own translation (i18n) key.
 const settingsSearch = () => page.getByRole('combobox', { name: 'search_settings', exact: true });
 const photoSearch = () => page.getByRole('combobox', { name: 'search_your_photos', exact: true });
 
@@ -119,7 +119,7 @@ test('falls back to the nearest rendered parent when the setting is not rendered
   await router.goto(Route.userSettings());
   await render(Page, load);
 
-  // "show in timeline" only renders for partners that share with you; the test user has none
+  // "Show in timeline" is only rendered for partners who share with you, and the test user has none.
   await settingsSearch().fill('show_in_timeline');
   await userEvent.keyboard('{Enter}');
   await settle();
@@ -153,9 +153,10 @@ test('collapse all closes every open section, nested ones included, and search s
 }) => {
   await router.goto(Route.userSettings({ isOpen: 'download-settings feature albums' } as never));
   await render(Page, load);
-  // the unit-test viewport is below md, so the overflow-menu twin of the header button also renders
+  // The test screen is narrower than the `md` breakpoint, so the overflow menu shows the same action too.
+  // Use the first match.
   const button = page.getByRole('button', { name: 'collapse_all', exact: true }).first();
-  // it lives in the page header bar next to "Show keyboard shortcuts", not in the navbar
+  // The button belongs in the page header next to "Show keyboard shortcuts", not in the top navigation bar.
   expect(button.element().closest('main')?.querySelector('#user-page-header')).not.toBeNull();
   expect(button.element().closest('nav')).toBeNull();
   await expect.element(page.getByRole('button', { name: 'show_keyboard_shortcuts', exact: true })).toBeVisible();

@@ -18,7 +18,7 @@
 
   type Props = {
     people: PersonResponseDto[];
-    /** only assets of this user can be trashed */
+    /** Only assets owned by this user can be trashed. */
     ownerId: string;
     onClose: (result?: PeopleBulkDeleteResult) => void;
   };
@@ -30,11 +30,12 @@
 
   let phase = $state<Phase>('counting');
   let counted = $state(0);
-  // raw: only ever replaced as a whole, and it can hold 10^5 ids that a proxy would slow down
+  // Raw state: it is only ever replaced as a whole, and it can hold around 100,000 asset ids, which a deep reactive
+  // proxy would slow down.
   let plan = $state.raw<DeletePlan>();
   let progress = $state<DeleteProgress>();
   let failure = $state<Failure>();
-  // what earlier tries already did: a retry starts from there
+  // What earlier tries already did, so that a retry continues from there.
   let deletedIds = $state.raw<string[]>([]);
   let trashed = $state(0);
   let counting: AbortController | undefined;
@@ -54,7 +55,7 @@
     failure = undefined;
     try {
       if (retried) {
-        // the last try may have deleted people although it failed: those are done, and must not be sent again
+        // The last try may have deleted some people even though it failed. They are done and must not be sent again.
         const { existing, gone } = await splitExistingPeople(remaining, controller.signal);
         deletedIds = [...deletedIds, ...gone.map(({ id }) => id)];
         if (existing.length === 0 && !controller.signal.aborted) {
@@ -83,7 +84,7 @@
     }
     phase = 'running';
     failure = undefined;
-    // taken now: the people already deleted by this run leave `remaining`
+    // Read this before the run starts, because people deleted during the run drop out of `remaining`.
     const peopleTotal = remaining.length;
     try {
       const result = await executeBulkDelete({
@@ -119,7 +120,7 @@
       return;
     }
     counting?.abort();
-    // what an earlier try already did must reach the page
+    // Report what an earlier try already did, so the page can update.
     onClose(trashed > 0 || deletedIds.length > 0 ? { deletedIds, trashed } : undefined);
   };
 

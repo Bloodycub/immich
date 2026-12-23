@@ -13,17 +13,17 @@ import {
 } from '@immich/sdk';
 import type { InfiniteData } from '@tanstack/svelte-query';
 
-/** The server accepts at most this many results per search page. */
+/** The most results the server returns for one search page. */
 export const SEARCH_PAGE_SIZE = 1000;
-/** Assets are trashed, and people are deleted, in requests of this many ids. */
+/** Assets are trashed and people are deleted in requests of at most this many ids. */
 export const DELETE_BATCH_SIZE = 500;
 
 export type DeletePlan = {
-  /** Assets that go to the trash. */
+  /** Assets that will be moved to the trash. */
   assetIds: string[];
-  /** Assets kept because a named person outside the selection is in them. */
+  /** Assets that are kept because a named person who is not being deleted appears in them. */
   keptCount: number;
-  /** Assets kept because the signed-in user does not own them (shared by a partner). */
+  /** Assets that are kept because the signed-in user does not own them (a partner shared them). */
   foreignCount: number;
   /** How many of the assets to trash belong to an external library. */
   externalCount: number;
@@ -33,7 +33,7 @@ export type PeopleBulkDeleteResult = { deletedIds: string[]; trashed: number };
 
 export type DeleteProgress = { stage: 'trash' | 'people'; done: number; total: number };
 
-/** A search can be abandoned although the transport ignores the signal: stop waiting for it as well. */
+/** Rejects as soon as the signal aborts, even if the underlying request ignores the signal and keeps running. */
 export const abortable = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
   if (!signal) {
     return promise;
@@ -59,8 +59,8 @@ export const abortable = <T>(promise: Promise<T>, signal?: AbortSignal): Promise
 
 export const isAbortError = (error: unknown) => error instanceof Error && error.name === 'AbortError';
 
-// A request that gets no answer within `timeoutMs` fails: it is aborted, and the wait for it is dropped too, in case
-// nothing along the way reacts to the abort.
+// Fails a request that gets no answer within `timeoutMs`. The request is aborted, and we also stop waiting for it, in
+// case nothing along the way reacts to the abort.
 export const withTimeout = async <T>(run: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T> => {
   const request = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,10 +78,10 @@ export const withTimeout = async <T>(run: (signal: AbortSignal) => Promise<T>, t
 };
 
 // Finds what deleting `people` would trash.
-// One search per person (a personIds filter with several ids means all of them at once), asking for the people of every
-// asset in the same answer. An asset is protected when it holds a person with a name who is not being deleted, so
-// no second request is needed: the named people are read from the assets themselves. An asset without a people list
-// in the answer is protected, never trashed on a guess.
+// This runs one search per person, because a personIds filter with several ids only matches assets that contain all of
+// them. Each search also asks for the people in every asset, so no second request is needed to find out who else is in
+// an asset. An asset is kept when it contains a named person who is not being deleted. An asset whose answer has no
+// people list is kept too, so nothing is trashed on a guess.
 export const collectDeletePlan = async (
   people: Pick<PersonResponseDto, 'id'>[],
   ownerId: string,
@@ -135,9 +135,9 @@ export const collectDeletePlan = async (
 export class BulkDeleteError extends Error {
   constructor(
     readonly stage: DeleteProgress['stage'],
-    /** assets already in the trash */
+    /** Assets already moved to the trash. */
     readonly trashed: number,
-    /** people already deleted */
+    /** People already deleted. */
     readonly deletedIds: string[],
     readonly reason: unknown,
   ) {
@@ -153,8 +153,8 @@ const chunk = <T>(items: T[]) => {
   return chunks;
 };
 
-// Moves the assets to the trash (never forced), then deletes the people. The assets go first: once a person is gone,
-// nothing finds its assets any more. A failure stops the run and says how far it got.
+// Moves the assets to the trash (never permanently deleted), then deletes the people. The assets go first, because once
+// a person is gone there is no way to find their assets. A failure stops the run and reports how far it got.
 export const executeBulkDelete = async ({
   assetIds,
   personIds,
@@ -192,7 +192,7 @@ export const executeBulkDelete = async ({
   return { trashed, deletedIds };
 };
 
-/** Takes deleted people out of every cached list, and keeps the totals right. */
+/** Removes deleted people from every cached list and keeps the totals correct. */
 export const removeCachedPeople = (removed: PersonResponseDto[]) => {
   if (removed.length === 0) {
     return;
@@ -214,16 +214,16 @@ export const removeCachedPeople = (removed: PersonResponseDto[]) => {
   for (const id of ids) {
     queryClient.removeQueries({ queryKey: QueryKeys.person({ id }) });
   }
-  // Pages are numbered, so with people gone from the middle the next page would skip some: the loaded pages are fetched
-  // again from the first one. Other views refetch when they are next shown.
+  // Pages are numbered, so with people gone from the middle the next page would skip some people. Refetch the loaded
+  // pages from the first one instead. Other views refetch when they are next shown.
   void queryClient.invalidateQueries({ queryKey: QueryKeys.people(), refetchType: 'none' });
   void queryClient.invalidateQueries({ queryKey: QueryKeys.peoplePages({}), refetchType: 'active' });
 };
 
 const EXISTENCE_CHECKS_AT_ONCE = 10;
 
-// A delete that got no answer may still have finished on the server, and the server refuses a whole batch when one id in
-// it is gone. So before another try, ask which of the people still exist; those that are gone count as deleted.
+// A delete that got no answer may still have finished on the server, and the server refuses a whole batch when one id
+// in it no longer exists. So before trying again, check which people still exist. Those that are gone count as deleted.
 export const splitExistingPeople = async <T extends Pick<PersonResponseDto, 'id'>>(
   people: T[],
   signal?: AbortSignal,
@@ -238,7 +238,7 @@ export const splitExistingPeople = async <T extends Pick<PersonResponseDto, 'id'
             await getPerson({ id: person.id }, { signal });
             return { person, exists: true };
           } catch (error) {
-            // a missing person is 404; the access check of the server says 400 for a person that is not there
+            // A missing person gives 404, but the server's access check answers 400 for a person that does not exist.
             if (isHttpError(error) && (error.status === 404 || error.status === 400)) {
               return { person, exists: false };
             }
@@ -255,12 +255,12 @@ export const splitExistingPeople = async <T extends Pick<PersonResponseDto, 'id'
   return { existing, gone };
 };
 
-// The server merges into the first person the user may merge into, which is not always the one chosen: it drops the
-// ones it refuses first. Only the user's own people can be merged; people shared with the user cannot.
+// The server merges into the first person the user is allowed to merge into, which is not always the chosen one,
+// because it drops the people it refuses first. Only the user's own people can be merged, not people shared with them.
 export const canMerge = (person: Pick<PersonResponseDto, 'sharedBy'>) => !person.sharedBy?.length;
 
-// The answer of a merge holds the target too. A target that is not a success was refused, and the result is then not
-// what was chosen, whatever the sources say. Only the sources count as merged people.
+// The answer to a merge lists the target too. If the target is not a success, the server refused it and the result is
+// not what the user chose, whatever the sources say. Only the sources count as merged people.
 export const summarizeMerge = (results: BulkIdResponseDto[], targetId: string) => {
   const sources = results.filter(({ id }) => id !== targetId);
   return {

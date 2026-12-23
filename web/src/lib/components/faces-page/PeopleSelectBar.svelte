@@ -6,7 +6,7 @@
 
   type Props = {
     count: number;
-    /** Tooltip explaining why Delete is disabled */
+    /** Tooltip that explains why Delete is disabled. */
     deleteBlockedReason?: string;
     onMerge: () => void;
     onDelete: () => void;

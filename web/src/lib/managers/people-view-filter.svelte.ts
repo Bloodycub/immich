@@ -3,11 +3,11 @@ import { isNamed } from '#lib/utils/person.ts';
 import type { PersonResponseDto } from '@immich/sdk';
 import { browser } from '$app/env';
 
-// which people the people pages leave out of the view: remembered in this browser, never sent to the server
+// Which people the people pages leave out of the view. Remembered in this browser and never sent to the server.
 export type PeopleViewFilter = { hideUnnamed: boolean; hideNamed: boolean };
 
 export const PEOPLE_VIEW_FILTER_KEY = 'people-view-filter';
-// the two settings the filter replaces
+// The keys of the two older settings that this filter replaces.
 const LEGACY_NAMED_ONLY_KEY = 'people-named-only';
 const LEGACY_MANAGE_KEY = 'people-manage-visibility';
 
@@ -26,7 +26,8 @@ const readLegacy = (key: string): unknown => {
   }
 };
 
-// Once: the older settings become the one filter, and are removed. A filter that exists already wins.
+// Turns the two older settings into this one filter and removes them. A filter that is already saved wins. It is safe
+// to call more than once, because later calls find no older settings left to move.
 export const migratePeopleViewFilter = () => {
   if (!browser) {
     return;
@@ -48,7 +49,7 @@ export const migratePeopleViewFilter = () => {
     localStorage.removeItem(LEGACY_NAMED_ONLY_KEY);
     localStorage.removeItem(LEGACY_MANAGE_KEY);
   } catch {
-    // storage is blocked: there is nothing to migrate
+    // Storage is blocked, so there is nothing to migrate.
   }
 };
 
@@ -72,12 +73,12 @@ export class PeopleViewFilterSettings {
     return this.#filter.current.hideNamed;
   }
 
-  // anything is left out of the view
+  // True when any group of people is left out of the view.
   get active() {
     return this.hideUnnamed || this.hideNamed;
   }
 
-  // everything is left out of the view
+  // True when both named and unnamed people are left out, so nobody is shown.
   get everything() {
     return this.hideUnnamed && this.hideNamed;
   }
@@ -86,7 +87,7 @@ export class PeopleViewFilterSettings {
     this.#filter.current = { hideUnnamed: filter.hideUnnamed, hideNamed: filter.hideNamed };
   }
 
-  // whether the view leaves the person in
+  // Whether the view shows this person.
   matches = (person: Pick<PersonResponseDto, 'name'>) => (isNamed(person) ? !this.hideNamed : !this.hideUnnamed);
 }
 

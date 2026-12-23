@@ -6,7 +6,7 @@ import type { PageLoad } from './$types';
 
 export const load = (async ({ url }) => {
   await authenticate(url);
-  // the first pages the page will show with the view filter it has now
+  // Preload the first pages the page needs for the current view filter. When everything is hidden, nothing is needed.
   if (peopleViewFilter.everything) {
     return;
   }

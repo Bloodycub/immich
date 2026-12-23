@@ -67,7 +67,8 @@
     return { left, top };
   });
 
-  // fetched only while hovered; clearing src on cleanup cancels the download when the hover ends
+  // Download the larger preview only while the face is hovered. Clearing the image source on cleanup cancels the
+  // download when the hover ends.
   $effect(() => {
     const current = photo;
     if (!current?.thumbnailSrc) {

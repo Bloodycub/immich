@@ -21,9 +21,9 @@
   let sortBySimilarirty = $state(false);
   let name = $state('');
 
-  // Same rule as the People page: a name search still lists its named matches, so the toggle only applies to the
-  // unsearched list. Selected people and the current person are never in this list (peopleToNotShow), they stay
-  // visible above it.
+  // Same rule as on the People page: a name search still lists the named people it finds, so hiding named people only
+  // applies to the list without a search. Selected people and the current person are excluded here (peopleToNotShow),
+  // because they are shown above this list.
   const showPeople = $derived(
     (name ? searchedPeopleLocal : hideNamed ? withoutNamedPeople(people) : people).filter((person) =>
       peopleToNotShow.every((unselectedPerson) => unselectedPerson.id !== person.id),

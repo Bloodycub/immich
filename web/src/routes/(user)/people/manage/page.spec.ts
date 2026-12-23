@@ -14,7 +14,8 @@ import { page, userEvent } from 'vitest/browser';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
-// the view filter is remembered between visits: every test starts from a fresh visit
+// The view filter is remembered between visits, so every test must start from a fresh visit.
+// The small batch size makes a few people span several batches, and the long timeout keeps slow tests from timing out.
 const forgetSettings = () => {
   peopleManageSettings.saveBatchSize = 5;
   peopleViewFilter.set({ hideUnnamed: false, hideNamed: false });
@@ -38,25 +39,25 @@ const twoPages = (api: Mock['api'], secondPage: () => Promise<void>) =>
     },
   });
 
-// everything sent, whatever the batching
+// The body of an update request, as the tests read it.
 type UpdateCall = { body: { people: { id: string; isHidden: boolean }[] } };
 
-// the button's name says which filter is on, after the title
+// The menu button's name says which filter is on, after the title.
 const menuButton = () => page.getByRole('button', { name: /^show_and_hide_people/ });
 const openModeMenu = () => menuButton().click();
 const pickMode = async (label: string) => {
   await openModeMenu();
   const item = page.getByRole('menuitem', { name: label, exact: true });
   await expect.element(item).toBeInTheDocument();
-  // a native click: with many test files running at once the browser window can be too small to bring the menu
-  // fully into view, and a driven click refuses to press an item outside the viewport
+  // Use a native click. When many test files run at once the browser window can be too small to show the whole menu,
+  // and a driven click refuses to press an item that is outside the viewport.
   (item.element() as HTMLElement).click();
-  // the menu closes once the pick has been handled
+  // The menu closes once the pick has been handled.
   await expect.element(item).not.toBeInTheDocument();
 };
 const hideAll = () => pickMode('hide_all_people');
 
-// the checked items are the ones that show a check instead of their own icon
+// Returns the labels of the checked menu items. A checked item shows a check icon instead of its own icon.
 const checkedModes = async () => {
   await openModeMenu();
   const checked = page
@@ -71,7 +72,8 @@ const pageOf = (people: PersonResponseDto[], hasNextPage: boolean) => ({
   json: { people, total: 3, hidden: 1, hasNextPage },
 });
 
-// native clicks on every card that is shown: one click per person, as a user would do, without a driven click's waits
+// Clicks every shown card with a native click, one per person like a user would. A driven click waits for each card,
+// which is slow.
 const hideEveryone = () => {
   for (const card of page.getByRole('button', { name: /^hide_(named_)?person$/ }).elements()) {
     (card as HTMLElement).click();
@@ -79,7 +81,7 @@ const hideEveryone = () => {
 };
 
 test('keeps toggled hidden state when loading more people', async ({ api, render, settle, app }) => {
-  // page 2 is asked for by more than one consumer: one gate holds them all
+  // Page 2 is requested by more than one consumer, so one gate holds all of them.
   const gate = Promise.withResolvers<void>();
   twoPages(api, () => gate.promise);
   await render(Page, load);
@@ -182,7 +184,7 @@ test('a save that finishes after the user left the page does not navigate back',
   await app.people.manage.doneButton.click();
   await expect.element(page.getByRole('button', { name: /^5\s*\/\s*12$/ })).toBeVisible();
 
-  // the user leaves through the navbar while the batches are still going
+  // The user leaves through the navbar while the batches are still being saved.
   cleanup();
   await router.goto(Route.photos());
   gate.resolve();
@@ -193,8 +195,9 @@ test('a save that finishes after the user left the page does not navigate back',
   expect(router.url.pathname).toBe(Route.photos());
 });
 
-// A server that remembers what was saved. `stale` fails the grid's own refetches (no page size) after the first, to show
-// that the page does not depend on refetching it; `refuses` are people the server answers success: false for.
+// A fake server that remembers what was saved. With `stale`, the grid's own refetches (the requests that do not use the
+// page size of 1000) fail after the first one, to show that the page does not depend on them. People in `refuses` get
+// `success: false` in the update answer.
 const statefulServer = (
   api: Mock['api'],
   people: PersonResponseDto[],
@@ -204,7 +207,8 @@ const statefulServer = (
   let gridRequests = 0;
   api.on({
     getAllPeople: ({ params = {} }) => {
-      // a stale server cannot answer the grid's refetch after the save, so what the page committed is all there is
+      // A stale server cannot answer the grid's refetch after the save, so only what the page committed itself is
+      // shown.
       if (stale && params.size !== 1000 && ++gridRequests > 1) {
         return { status: 500, json: { message: 'Server error' } };
       }
@@ -249,7 +253,7 @@ test('a failed batch keeps the unsaved people pending, and done sends only those
 
   expect(sentBatches(api).map((batch) => batch.length)).toEqual([5, 5]);
   expect(logger.error).toHaveBeenCalledWith(/handleError/);
-  // the cause is in the console
+  // The error is also logged to the console, with its cause.
   expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('[people/manage] save failed'), expect.anything());
   expect(danger).toHaveBeenCalledWith(expect.stringContaining('Server error'));
   expect(router.url.pathname).not.toBe(Route.people());
@@ -259,7 +263,7 @@ test('a failed batch keeps the unsaved people pending, and done sends only those
   await settle();
 
   expect(api.updatePeople).toHaveBeenCalledWith({ body: { people: expect.any(Array) } });
-  // the 700 people after the first batch: the second batch again, then the rest
+  // The retry sends only the 7 people that are not saved yet: the failed second batch again, then the last 2.
   const [first, second, retryFirst, retrySecond] = sentBatches(api);
   expect(sentBatches(api).map((batch) => batch.length)).toEqual([5, 5, 5, 2]);
   expect(retryFirst.map(({ id }) => id)).toEqual(second.map(({ id }) => id));
@@ -292,7 +296,7 @@ test('people already saved keep showing their new state while a later batch is s
   await app.people.manage.doneButton.click();
   await vi.waitFor(() => expect(save.calls).toHaveLength(2));
 
-  // the first 5 are saved, the cached people still say "shown": the grid must keep showing them hidden
+  // The first 5 people are saved, but the cached people still say "shown". The grid must keep showing them as hidden.
   expect(app.people.manage.hidden.elements()).toHaveLength(10);
 
   gate.resolve();
@@ -317,13 +321,13 @@ test('after a failed batch the saved people show their saved state, and clicking
   await settle();
 
   expect(logger.error).toHaveBeenCalledWith(/handleError/);
-  // the cause is in the console
+  // The error is also logged to the console, with its cause.
   expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('[people/manage] save failed'), expect.anything());
-  // batch 1 is saved as hidden; batch 2 failed and is still pending as hidden
+  // Batch 1 was saved as hidden. Batch 2 failed, so its people are still pending as hidden.
   expect(sentBatches(api).map((batch) => batch.length)).toEqual([5, 5]);
   expect(app.people.manage.hidden.elements()).toHaveLength(10);
 
-  // the people still pending are dropped, and the saved ones are clicked back to shown
+  // Reset drops the pending people. Then the saved people are clicked back to shown.
   await page.getByRole('button', { name: 'reset_people_visibility', exact: true }).click();
   for (const card of app.people.manage.hidden.elements()) {
     (card as HTMLElement).click();
@@ -332,7 +336,7 @@ test('after a failed batch the saved people show their saved state, and clicking
   await settle();
 
   expect(api.updatePeople).toHaveBeenCalledWith({ body: { people: expect.any(Array) } });
-  // only the saved people differ from the server now, and they are shown again
+  // Only the saved people differ from the server now, so only they are sent, and they are shown again.
   const [saved, , undo] = sentBatches(api);
   expect(undo).toHaveLength(5);
   expect(undo.every(({ isHidden }) => !isHidden)).toBe(true);
@@ -342,8 +346,8 @@ test('after a failed batch the saved people show their saved state, and clicking
 const unnamedVisible = factory.person({ name: '', isHidden: false });
 const unnamedHidden = factory.person({ name: '', isHidden: true });
 
-// A server that lists as the real one does: the visible before the hidden, favourites first, the named before the
-// unnamed, and with the totals of what the request asks for. Every request is kept, to count them.
+// A fake server that lists people like the real one: the visible before the hidden, favourites first, and the named
+// before the unnamed. The totals match what the request asks for. Every request is recorded, so tests can count them.
 const listing = (api: Mock['api'], people: PersonResponseDto[], pageSize = 500) => {
   const rank = (person: PersonResponseDto) => [
     person.isHidden ? 1 : 0,
@@ -373,8 +377,7 @@ const listing = (api: Mock['api'], people: PersonResponseDto[], pageSize = 500) 
 };
 const requests = (api: Mock['api']) =>
   api.getAllPeople.calls.map((call) => ({ page: call.params?.page ?? 1, isHidden: call.params?.isHidden }));
-// the people shown, by the label of their card
-// the last card is the one the scroll observer watches
+// Scrolls the last card into view. The scroll observer watches the last card to load the next page.
 const scrollLastCardIntoView = () =>
   (
     page
@@ -382,13 +385,14 @@ const scrollLastCardIntoView = () =>
       .elements()
       .at(-1) as HTMLElement | undefined
   )?.scrollIntoView({ block: 'end' });
+// Counts the cards that are shown, by the label of their card.
 const cards = () => ({
   named: page.getByRole('button', { name: 'hide_named_person', exact: true }).elements().length,
   unnamed: page.getByRole('button', { name: 'hide_person', exact: true }).elements().length,
 });
 
 describe('the eye menu is a view filter', () => {
-  // two named and two unnamed people, shown and hidden
+  // Four people: a shown and a hidden named person, and a shown and a hidden unnamed person.
   const everyone = () => [alice, carol, unnamedVisible, unnamedHidden];
 
   test('the items are show all, hide all, hide unnamed, hide named', async ({ api, render, settle }) => {
@@ -421,7 +425,7 @@ describe('the eye menu is a view filter', () => {
 
   for (const { label, shown, extra, checked } of cases) {
     test(`${label} filters the view at once and writes nothing`, async ({ api, router, render, settle, app }) => {
-      // start from something other than what is picked, so that the pick changes the view
+      // Start from a different filter than the one that is picked, so that picking it changes the view.
       peopleViewFilter.set({ hideUnnamed: label === 'show_all_people', hideNamed: label === 'show_all_people' });
       listing(api, everyone());
       await render(Page, load);
@@ -431,11 +435,12 @@ describe('the eye menu is a view filter', () => {
       await pickMode(label);
       await expect.poll(cards).toEqual(shown);
       expect(await checkedModes()).toEqual(checked);
-      // the loaded people are filtered; only the unnamed being left out asks for its two lists
+      // The loaded people are filtered without asking the server. Only leaving out the unnamed people asks for their
+      // two lists.
       await expect.poll(() => requests(api).length - before).toBe(label === 'show_all_people' ? 1 : extra);
       expect(api.updatePeople.calls).toHaveLength(0);
 
-      // there is nothing to save: Done leaves the page without a write
+      // There is nothing to save, so Done leaves the page without a write.
       await app.people.manage.doneButton.click();
       await expect.poll(() => router.url.pathname).toBe(Route.people());
       expect(api.updatePeople.calls).toHaveLength(0);
@@ -518,7 +523,8 @@ describe('the eye menu is a view filter', () => {
       },
     });
 
-    // the two lists of the people with a name are not here yet, and the ones that were loaded are not the same lists
+    // Neither the visible nor the hidden list has arrived yet, and the all-people list that was loaded is a different
+    // list.
     await pickMode('hide_unnamed_people');
     await expect.poll(() => api.getAllPeople.calls.length).toBe(3);
     await expect.element(page.getByText('people_all_filtered_out')).not.toBeInTheDocument();
@@ -555,7 +561,7 @@ describe('the eye menu is a view filter', () => {
 
 describe('the view filter never blanks or misleads the grid', () => {
   const everyone = () => [alice, carol, unnamedVisible, unnamedHidden];
-  // answers both lists, and every request waits for the gate
+  // Answers both lists, but every request waits for the gate.
   const hold = (api: Mock['api']) => {
     const gate = Promise.withResolvers<void>();
     api.on({
@@ -575,7 +581,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     render,
     settle,
   }) => {
-    // the all-people list has a next page that is still on its way, and keeps it while the list is off
+    // The second page of the all-people list is still on its way. It stays cached while the filter turns that list off.
     const gate = Promise.withResolvers<void>();
     api.on({
       getAllPeople: async ({ params = {} }) => {
@@ -616,7 +622,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     });
 
     await pickMode('hide_unnamed_people');
-    // the first page of the visible people failed: the next page would be the hidden list's
+    // The first page of the visible people failed, so the grid shows the error instead of moving on to the hidden list.
     await expect.element(page.getByRole('alert')).toBeVisible();
     const visibleRequests = () => list.calls.filter((call) => call.params?.isHidden === false).length;
     expect(visibleRequests()).toBe(1);
@@ -670,7 +676,8 @@ describe('the view filter never blanks or misleads the grid', () => {
     await pickMode('hide_unnamed_people');
     await expect.poll(() => api.getAllPeople.calls.length).toBe(3);
 
-    // both lists are on their way: the named people already loaded are shown, the unnamed are left out, and it is not empty
+    // Both lists are on their way. The named people that were already loaded stay on screen, the unnamed are left out,
+    // and the empty state is not shown.
     expect(cards()).toEqual({ named: 2, unnamed: 0 });
     await expect.element(page.getByText('people_all_filtered_out')).not.toBeInTheDocument();
 
@@ -699,7 +706,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     await pickMode('show_all_people');
     await expect.poll(() => api.getAllPeople.calls.length).toBe(3);
 
-    // the people of the two lists are on screen, and the grid is not blank for the time of the request
+    // The people of the two lists stay on screen, so the grid is not blank while the request is running.
     expect(cards()).toEqual({ named: 2, unnamed: 2 });
 
     gate.resolve();
@@ -708,15 +715,16 @@ describe('the view filter never blanks or misleads the grid', () => {
 
   test('the hidden people come after the visible ones that are still loading', async ({ api, render, settle, app }) => {
     peopleViewFilter.set({ hideUnnamed: true, hideNamed: false });
-    // pages of two, and no unnamed person: the visible named people go on for three pages
+    // Pages of two and no unnamed person, so the visible named people need three pages.
     const visible = ['Ann', 'Ben', 'Cy', 'Di', 'Ed'].map((name) => factory.person({ name, isHidden: false }));
     listing(api, [...visible, carol], 2);
     await render(Page, load);
     await settle();
 
-    // The observer is on the last visible card: reaching it loads the next visible page, not a hidden one. The last card
-    // is brought into view on every poll (no pointer: a hover waits for the page to be stable and was slow under load),
-    // and what is on screen is recorded each time: the hidden person must not appear before the visible people are done.
+    // The scroll observer watches the last visible card. Reaching it loads the next visible page, not a hidden one. The
+    // last card is scrolled into view on every poll, because hovering waits for the page to be stable and was slow
+    // under load. What is on screen is recorded each time, to prove the hidden person never appears before the visible
+    // people are done.
     const seen: { named: number; hidden: number }[] = [];
     await expect
       .poll(
@@ -745,7 +753,8 @@ describe('the view filter never blanks or misleads the grid', () => {
     render,
     settle,
   }) => {
-    // four all-list pages of named people are cached; the visible list pages the same people again, 500 at a time
+    // Four pages of named people from the all-people list are cached. The visible list then pages through the same
+    // people again, 500 at a time.
     const named = Array.from({ length: 2000 }, (_, index) =>
       factory.person({ name: `Person ${String(index).padStart(4, '0')}`, isHidden: false }),
     );
@@ -768,7 +777,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     await settle();
 
     await pickMode('hide_unnamed_people');
-    // the grid stays where it is, at its end: the last card does not change, and nothing scrolls away and back
+    // The grid stays at its end: the last card does not change, and nothing scrolls away and back.
     const visiblePages = () =>
       requests(api)
         .filter(({ isHidden }) => isHidden === false)
@@ -812,7 +821,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     await render(Page, load);
     await settle();
 
-    // three visible pages are loaded, and the fourth fails
+    // Three visible pages load and the fourth fails.
     await expect
       .poll(
         () => {
@@ -825,12 +834,13 @@ describe('the view filter never blanks or misleads the grid', () => {
     expect(visiblePages()).toEqual([1, 2, 3, 4]);
 
     failing = false;
-    // a native click: the grid is scrolled to its end, and the alert is laid out again by every page that fails
+    // Use a native click. The grid is scrolled to its end, and every failed page lays out the alert again, so the
+    // button keeps moving.
     (page.getByRole('button', { name: 'retry', exact: true }).element() as HTMLElement).click();
 
     await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
     await settle();
-    // only page 4 again: the three that were loaded are not downloaded a second time
+    // Only page 4 is requested again. The three loaded pages are not downloaded a second time.
     expect(visiblePages()).toEqual([1, 2, 3, 4, 4]);
     expect(cards().named).toBe(8);
   });
@@ -842,7 +852,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     app,
   }) => {
     const named = Array.from({ length: 8 }, (_, index) => factory.person({ name: `Person ${index}`, isHidden: false }));
-    // the fourth page fails: three pages are loaded, and the list still has a next page
+    // Page 4 fails. Three pages are loaded, and the list still has a next page.
     let pageFourFails = true;
     let refreshFails = false;
     api.on({
@@ -860,7 +870,7 @@ describe('the view filter never blanks or misleads the grid', () => {
           },
         };
       },
-      // the server refuses the second person: the page stays, and refetches the list
+      // The server refuses the second person, so the page stays open and refetches the list.
       updatePeople: (call) => ({
         json: (call as unknown as UpdateCall).body.people.map(({ id }, index) => ({ id, success: index === 0 })),
       }),
@@ -885,7 +895,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     refreshFails = true;
     await app.people.manage.doneButton.click();
     await vi.waitFor(() => expect(api.updatePeople.calls).toHaveLength(1));
-    // the refresh of the loaded pages fails
+    // The refresh of the loaded pages fails.
     await vi.waitFor(() => expect(allPages().length).toBeGreaterThan(4));
     await settle();
     const before = allPages().length;
@@ -896,13 +906,13 @@ describe('the view filter never blanks or misleads the grid', () => {
     await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
     await settle();
 
-    // the pages that were loaded are asked for again, from the first: not only the page after them
+    // The loaded pages are requested again from the first one, not only the page after them.
     expect(allPages().slice(before, before + 3)).toEqual([1, 2, 3]);
     expect(api.updatePeople).toHaveBeenCalledWith({ body: { people: expect.any(Array) } });
   });
 
   test('retry leaves the list that is off alone', async ({ api, render, settle }) => {
-    // the all-people list fails on its second page and stays in error while the filter uses the two other lists
+    // The all-people list fails on its second page and stays in error, while the filter uses the other two lists.
     let failing = true;
     api.on({
       getAllPeople: ({ params = {} }) => {
@@ -930,7 +940,7 @@ describe('the view filter never blanks or misleads the grid', () => {
       .toBe(1);
 
     await pickMode('hide_unnamed_people');
-    // the visible list fails too; the hidden one answers
+    // The visible list fails too, while the hidden list answers.
     await expect.poll(() => requests(api).filter(({ isHidden }) => isHidden === false).length).toBe(1);
     await expect.element(page.getByRole('alert')).toBeVisible();
     await settle();
@@ -941,7 +951,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
     await settle();
 
-    // the visible list was asked again, and the all-people list that is off was not
+    // The visible list was requested again. The all-people list is turned off, so it was not.
     expect(allRequests()).toBe(before.all);
     expect(requests(api).filter(({ isHidden }) => isHidden === false)).toHaveLength(before.visible + 1);
     expect(requests(api).filter(({ isHidden }) => isHidden === true)).toHaveLength(before.hidden);
@@ -964,7 +974,7 @@ describe('the view filter never blanks or misleads the grid', () => {
         if (holding && params.isHidden !== undefined) {
           await (number === 1 ? gate : secondPage).promise;
         }
-        // pages of two, whatever size is asked for
+        // Pages of two, whatever page size is requested.
         const matching = params.isHidden === true ? [] : named;
         return {
           json: {
@@ -982,7 +992,7 @@ describe('the view filter never blanks or misleads the grid', () => {
     });
     await render(Page, load);
     await settle();
-    // four pages of the all-people list are loaded
+    // Four pages of the all-people list are loaded.
     await expect
       .poll(
         () => {
@@ -996,12 +1006,12 @@ describe('the view filter never blanks or misleads the grid', () => {
 
     await pickMode('hide_unnamed_people');
     await expect.poll(() => requests(api).filter(({ isHidden }) => isHidden === false).length).toBe(1);
-    // what the all-people list holds stays on screen while the visible list is on its way
+    // The people from the all-people list stay on screen while the visible list is on its way.
     const before = cards().named;
     expect(before).toBeGreaterThanOrEqual(8);
 
     gate.resolve();
-    // the next page of the visible people is only asked for once the first one is on screen
+    // The next page of the visible people is only requested once the first page is on screen.
     await expect
       .poll(
         () => {
@@ -1018,7 +1028,8 @@ describe('the view filter never blanks or misleads the grid', () => {
   });
 
   test('a spinner shows while nobody is shown yet and more pages are on their way', async ({ api, render, settle }) => {
-    // hide named: the first page holds only named people, so nobody is shown until the page with the unnamed arrives
+    // Hide named: the first page holds only named people, so nobody is shown until the page with the unnamed person
+    // arrives.
     peopleViewFilter.set({ hideUnnamed: false, hideNamed: true });
     const gate = Promise.withResolvers<void>();
     onTestFinished(() => gate.resolve());
@@ -1076,7 +1087,7 @@ describe('what each filter asks the server for', () => {
     settle,
   }) => {
     peopleViewFilter.set({ hideUnnamed: true, hideNamed: false });
-    // pages of two: an unnamed person is on the first page of each list, which ends the named ones
+    // Pages of two. The first page of each list has an unnamed person, which shows that the named people are finished.
     listing(
       api,
       [
@@ -1093,7 +1104,7 @@ describe('what each filter asks the server for', () => {
     await settle();
 
     await expect.poll(cards).toEqual({ named: 2, unnamed: 0 });
-    // the named are on page 1, so the unnamed are not read to the end
+    // The named people are all on page 1, so the lists are not read to the end.
     expect(requests(api).toSorted((a, b) => Number(a.isHidden) - Number(b.isHidden))).toEqual([
       { page: 1, isHidden: false },
       { page: 1, isHidden: true },
@@ -1107,19 +1118,21 @@ describe('what each filter asks the server for', () => {
   }) => {
     peopleViewFilter.set({ hideUnnamed: true, hideNamed: false });
     const favoriteUnnamed = factory.person({ name: '', isHidden: false, isFavorite: true });
-    // the first page has no named person, and its only person is a favourite: the named come after the favourites
+    // The first page has no named person. Its only person is an unnamed favourite, and favourites come before the named
+    // people.
     listing(api, [favoriteUnnamed, alice, bob, unnamedVisible], 1);
     await render(Page, load);
     await settle();
 
-    // the first page shows nobody, so page 2 comes without a scroll; the pages after it come by scrolling to the end
+    // The first page shows nobody, so page 2 loads without a scroll. The pages after it load by scrolling to the end.
     const pagesRead = () =>
       requests(api)
         .filter(({ isHidden }) => isHidden === false)
         .map(({ page }) => page);
     await vi.waitFor(async () => {
       await page.getByRole('button', { name: 'hide_named_person', exact: true }).last().hover();
-      // the favourite, Alice, Bob, and then the first person with no name who is no favourite: the last page read
+      // Pages read: the favourite, Alice, Bob, and then the first unnamed person who is not a favourite. That is the
+      // last page needed.
       expect(pagesRead()).toEqual([1, 2, 3, 4]);
     });
     await expect.poll(cards).toEqual({ named: 2, unnamed: 0 });
@@ -1131,7 +1144,7 @@ describe('what each filter asks the server for', () => {
     await render(Page, load);
     await settle();
 
-    // the first page is all named, so it shows nobody: the next one is fetched without a scroll
+    // The first page holds only named people, so nobody is shown. The next page is fetched without a scroll.
     await expect.poll(cards).toEqual({ named: 0, unnamed: 2 });
     expect(requests(api)).toEqual([
       { page: 1, isHidden: undefined },
@@ -1245,7 +1258,7 @@ test('a batch that gets no answer fails after the timeout, keeps the page open a
   statefulServer(api, people, () => false);
   api.on({
     updatePeople: async (call) => {
-      // the first batch is fine, the second never answers
+      // The first batch succeeds. The second never gets an answer.
       if (api.updatePeople.calls.length === 2) {
         await answer.promise;
       }
@@ -1263,10 +1276,10 @@ test('a batch that gets no answer fails after the timeout, keeps the page open a
   expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('[people/manage] save failed'), expect.anything());
   await expect.element(page.getByRole('button', { name: 'done', exact: true })).toBeEnabled();
   expect(router.url.pathname).not.toBe(Route.people());
-  // the first batch is saved and shown as it is; the second is still pending
+  // The first batch is saved and shown as saved. The second is still pending.
   expect(sentBatches(api).map((batch) => batch.length)).toEqual([5, 2]);
 
-  // the answer that comes too late changes nothing
+  // An answer that arrives too late changes nothing.
   answer.resolve();
   await settle();
   expect(api.updatePeople).toHaveBeenCalledWith({ body: { people: expect.any(Array) } });
@@ -1281,7 +1294,7 @@ test('a save that throws clears the progress and shows the error', async ({ api,
   });
   await render(Page, load);
   await settle();
-  // something unexpected breaks after the request
+  // Make something unexpected fail after the request has been sent.
   const broken = vi.spyOn(queryClient, 'setQueriesData').mockImplementation(() => {
     throw new Error('boom');
   });
@@ -1293,10 +1306,9 @@ test('a save that throws clears the progress and shows the error', async ({ api,
 
   expect(api.updatePeople).toHaveBeenCalledWith({ body: { people: [{ id: alice.id, isHidden: true }] } });
   expect(logger.error).toHaveBeenCalledWith(/handleError/);
-  // the cause is in the console
+  // The error is also logged to the console, with its cause.
   expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('[people/manage] save failed'), expect.anything());
   expect(danger).toHaveBeenCalled();
-  // the button is usable again
   await expect.element(page.getByRole('button', { name: 'done', exact: true })).toBeEnabled();
   await expect.element(menuButton()).toBeEnabled();
 });
@@ -1344,14 +1356,14 @@ test('after a failed batch and a reset, the saved people still show hidden witho
   await app.people.manage.doneButton.click();
   await settle();
   expect(logger.error).toHaveBeenCalledWith(/handleError/);
-  // the cause is in the console
+  // The error is also logged to the console, with its cause.
   expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('[people/manage] save failed'), expect.anything());
 
   await page.getByRole('button', { name: 'reset_people_visibility', exact: true }).click();
   await settle();
 
   expect(api.updatePeople).toHaveBeenCalledWith({ body: { people: expect.any(Array) } });
-  // the first batch is on the server as hidden; the grid's own list is stale and says otherwise
+  // The first batch is on the server as hidden, but the grid's own list is stale and says otherwise.
   expect(app.people.manage.hidden.elements()).toHaveLength(5);
 });
 
@@ -1383,11 +1395,12 @@ test('after a failed batch the people are refetched, and a refetch that fails le
   await app.people.manage.doneButton.click();
   await settle();
   expect(logger.error).toHaveBeenCalledWith(/handleError/);
-  // the cause is in the console
+  // The error is also logged to the console, with its cause.
   expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('[people/manage] save failed'), expect.anything());
   expect(api.updatePeople).toHaveBeenCalledWith({ body: { people: expect.any(Array) } });
 
-  // the order and totals are fresh again: the grid asked a second time, and its failure kept the first batch as saved
+  // The grid asked a second time to refresh the order and totals. That request failed, so the first batch stays shown
+  // as saved.
   expect(gridRequests).toHaveLength(2);
   expect(app.people.manage.hidden.elements()).toHaveLength(10);
 });
@@ -1414,7 +1427,6 @@ test('people the server refuses stay pending on the page, and a second done send
   expect(warning).toHaveBeenCalled();
   expect(router.url.pathname).not.toBe(Route.people());
 
-  // the server accepts them now
   refused.clear();
   await app.people.manage.doneButton.click();
   await settle();

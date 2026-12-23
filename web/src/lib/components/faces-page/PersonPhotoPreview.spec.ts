@@ -20,7 +20,7 @@ describe('PersonPhotoPreview', () => {
   });
 
   it('reveals the image and face box after load, then swaps the thumbnail for the preview', async () => {
-    // room for the largest preview
+    // A viewport large enough for the largest preview.
     await page.viewport(800, 700);
     await render(PersonPhotoPreview);
     facePreviewManager.hovered = { personId: 'person-1', x: 10, y: 10, view: { photo } };
@@ -29,7 +29,7 @@ describe('PersonPhotoPreview', () => {
     await expect.element(popup).toBeInTheDocument();
     await expect.poll(() => popup.element().querySelector('img')?.getAttribute('src')).toBe(photo.src);
 
-    // the loading text goes away once the image size is known, and the box is drawn over the image
+    // The loading text goes away once the image size is known, and the face box is drawn over the image.
     await expect.element(popup.getByText('loading')).not.toBeInTheDocument();
     await expect.poll(() => popup.element().querySelector('.border-yellow-400')).not.toBeNull();
     expect(popup.element().querySelector('img')?.style.width).toBe('480px');
@@ -44,7 +44,7 @@ describe('PersonPhotoPreview', () => {
 
       const popup = page.getByRole('tooltip');
       await expect.poll(() => popup.element().querySelector('img')?.style.width).toBe('280px');
-      // the popup adds 12px of padding and keeps a 4px margin to each edge
+      // The popup adds 12 px of padding and keeps a 4 px margin to each window edge (2 x 4 = 8 px).
       expect(Number.parseInt(popup.element().querySelector('img')!.style.width) + 12 + 8).toBeLessThanOrEqual(
         window.innerWidth,
       );

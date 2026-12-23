@@ -12,7 +12,7 @@
   import { t } from 'svelte-i18n';
 
   type Props = {
-    /** the people ticked on the page: they may be the target too, the others are merged into it */
+    /** The people ticked on the page. Any of them can be chosen as the target, and the others are merged into it. */
     selected: PersonResponseDto[];
     onClose: (target?: PersonResponseDto) => void;
   };
@@ -28,7 +28,8 @@
     return () => clearTimeout(timer);
   });
 
-  // the server lists named people first; a typed name is searched on the server, so people past the first page are found
+  // The server lists named people first. A typed name is searched on the server, so people beyond the first page are
+  // found too.
   const allQuery = createQuery(() => ({
     ...getAllPeopleQuery({ withHidden: false, size: 100 }),
     enabled: !debouncedName,
@@ -39,8 +40,9 @@
   }));
 
   const selected = $derived(new Set(selectedPeople.map(({ id }) => id)));
-  // people shared with the user cannot be merged into: the server would merge into another person instead
-  // the ticked people come first: the first page holds named people, so ticked unnamed ones would be missing
+  // People shared with the user are not offered as a target, because the server would merge into another person
+  // instead. The ticked people are listed first, because the first page only holds named people and ticked unnamed ones
+  // would be missing.
   const people = $derived.by(() => {
     if (debouncedName) {
       return (foundQuery.data ?? []).filter((person) => canMerge(person));

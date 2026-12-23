@@ -88,7 +88,7 @@
   };
 
   const onSubmit = () => {
-    // a view setting: remembered in this browser, not part of the query
+    // These are view settings. They are remembered in this browser and are not part of the query.
     peopleViewFilter.set({ hideUnnamed, hideNamed });
     onClose({ sharedById: sharedById || undefined, sharedWithId: sharedWithId || undefined, isFavorite, isHidden });
   };

@@ -17,7 +17,8 @@
 
   const { KeyboardShortcuts } = $derived(getKeyboardActions($t));
 
-  // desktop: a button in the header bar (it can be disabled); small screens: an entry of the overflow menu
+  // On wide screens this action is a button in the header (see `buttons` below).
+  // On small screens it is an entry in the overflow menu, shown only while an accordion is open.
   const CollapseAll: ActionItem = $derived({
     title: $t('collapse_all'),
     icon: mdiCollapseAllOutline,

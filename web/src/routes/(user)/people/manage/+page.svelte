@@ -20,13 +20,14 @@
   import { goto } from '$app/navigation';
   import PeopleInfiniteScroll from '../PeopleInfiniteScroll.svelte';
 
-  // The eye menu is a view filter, kept in this browser: nothing is sent to the server by it. What is saved is the
-  // people clicked on the page, with Done.
+  // The eye menu is a view filter that is only remembered in this browser; it never changes anything on the server.
+  // What gets saved is the visibility of the people the user clicks on, when they press Done.
   const hideUnnamed = $derived(peopleViewFilter.hideUnnamed);
   const filtering = $derived(peopleViewFilter.active);
-  // with only the unnamed left out, the named are near the start of the visible and of the hidden people
+  // When only unnamed people are hidden, the server returns named people first in both the visible and the hidden list,
+  // so each list only has to be loaded up to where its named people end.
   const partitioned = $derived(hideUnnamed && !peopleViewFilter.hideNamed);
-  // with everything left out, nobody is asked for
+  // When both named and unnamed people are hidden nobody can be shown, so nothing is requested.
   const everythingHidden = $derived(peopleViewFilter.everything);
 
   const allQuery = createInfiniteQuery(() => ({
@@ -43,26 +44,29 @@
   }));
 
   const pagePeople = (pages: PeopleResponseDto[] | undefined) => pages?.flatMap((page) => page.people) ?? [];
-  // the server sorts by isHidden asc, isFavorite desc, then name = '' (named first): once a person with no name that is
-  // no favourite is loaded, every named person of the list is loaded. Names are compared as the server does, untrimmed.
+  // The server sorts by hidden state, then favourites first, then named before unnamed. So once a loaded person has no
+  // name and is not a favourite, every named person of that list is already loaded. Names are checked as the server
+  // does it, without trimming spaces.
   const namedAreLoaded = (loaded: PersonResponseDto[]) => loaded.some((person) => !person.name && !person.isFavorite);
 
   const allPeople = $derived(pagePeople(allQuery.data?.pages));
   const visiblePeople = $derived(pagePeople(visibleQuery.data?.pages));
   const hiddenPeople = $derived(pagePeople(hiddenQuery.data?.pages));
-  // the list the next page comes from: the visible people, then the hidden ones, up to where the named end
+  // The next page comes from the visible list first, then from the hidden list, each only up to where its named people
+  // end.
   const canLoadVisible = $derived(partitioned && !!visibleQuery.hasNextPage && !namedAreLoaded(visiblePeople));
   const canLoadHidden = $derived(partitioned && !!hiddenQuery.hasNextPage && !namedAreLoaded(hiddenPeople));
-  // The people of the list the filter asks for, and while it has not answered yet, the people that are loaded already:
-  // a switch never shows an empty grid for the time of a request. The view filter is applied to either.
+  // The people of the lists the filter needs. Until they have answered, the people that are already loaded are shown,
+  // so changing the filter never shows an empty grid while a request is running. The view filter is applied afterwards.
   const partitionedPeople = $derived.by(() => {
     if (!visibleQuery.data) {
-      // nothing of the visible people yet: what the other list holds, with the hidden after the visible
+      // The visible list has not answered yet, so keep showing the all-people list (visible people first, then hidden).
       return allPeople;
     }
-    // the hidden people come after the last visible one: while the visible list grows, they would sit between its pages.
-    // The visible people the other list holds already follow the ones loaded here, so that the grid does not shrink when
-    // the first page arrives: both lists have the server's order, and the pages that overlap are dropped by id below.
+    // Hidden people must come after the last visible one. While the visible list is still growing, adding them now
+    // would put them in the middle of its pages. So the visible people that the all-people list already holds follow
+    // the loaded ones instead, which keeps the grid from shrinking when the first page arrives. Both lists use the
+    // server's order, and people that appear twice are removed by id below.
     return canLoadVisible
       ? [...visiblePeople, ...allPeople.filter((person) => !person.isHidden && peopleViewFilter.matches(person))]
       : [...visiblePeople, ...(hiddenQuery.data ? hiddenPeople : allPeople.filter((person) => person.isHidden))];
@@ -76,16 +80,16 @@
     }
     return allQuery.data ? allPeople : [...visiblePeople, ...hiddenPeople];
   });
-  // pages can overlap when the list shifts between requests, and the grid is keyed by id
+  // Pages can overlap when the list changes between requests, and the grid needs a unique id as the key of each card.
   const loadedPeople = $derived(uniquePeople(sourcePeople));
   const people = $derived(filtering ? loadedPeople.filter((person) => peopleViewFilter.matches(person)) : loadedPeople);
 
   const nextQuery = $derived(partitioned ? (canLoadVisible ? visibleQuery : hiddenQuery) : allQuery);
-  // with everything left out nothing is asked for, whatever a query that is off still holds
+  // Nothing more is loaded when everything is hidden, even if a disabled query still holds old data.
   const canLoadMore = $derived(
     !everythingHidden && (partitioned ? canLoadVisible || canLoadHidden : !!allQuery.hasNextPage),
   );
-  // a list that has not answered yet counts as loading, so that the empty state does not flash before it
+  // A list that has not answered yet counts as loading, so the empty state does not flash before the first response.
   const fetching = $derived(
     !everythingHidden &&
       (partitioned
@@ -95,12 +99,13 @@
   const loadFailed = $derived(
     !everythingHidden && (partitioned ? visibleQuery.isError || hiddenQuery.isError : allQuery.isError),
   );
-  // the page the next one follows shows nobody: nothing at the end of the grid asks for more
+  // The last loaded page has nobody that the filter lets through, so no card at the end of the grid would ask for more.
   const lastPageShowsNobody = $derived(
     (nextQuery.data?.pages.at(-1)?.people ?? []).every((person) => !peopleViewFilter.matches(person)),
   );
-  // While the visible list is shown together with the people of the all list, a visible page whose people are all on the
-  // grid already adds no card: the last card stays, the scroll observer sees no change and would not ask for more.
+  // The visible list is shown together with the people of the all-people list. If every person of a new visible page is
+  // already on the grid, no card is added. The last card stays the same, so the scroll observer sees no change and
+  // would never ask for more.
   const lastPageAddsNothing = $derived.by(() => {
     const last = visibleQuery.data?.pages.at(-1);
     if (!canLoadVisible || !last) {
@@ -119,7 +124,8 @@
   );
 
   $effect(() => {
-    // a failed request must not retrigger itself: retry is off, so the error stays until a scroll succeeds
+    // While the filter hides everything on the loaded pages, load the next page without waiting for a scroll. Never do
+    // this after a failure, so a failed request does not trigger itself again; the error stays until a scroll succeeds.
     if (
       filtering &&
       !everythingHidden &&
@@ -134,10 +140,11 @@
 
   let saveProgress: { saved: number; total: number } | undefined = $state();
   const saving = $derived(!!saveProgress);
-  // replaced as a whole on every change: per-key writes to a reactive map re-run every card that is not in it
+  // Replaced as a whole on every change, because writing single keys to a reactive map would re-run every card whose
+  // person is not in the map.
   let overrides = $state.raw(new Map<string, boolean>());
-  // what the server has for the people clicked, who may no longer be on the page (the view filter changed)
-  // plain on purpose: nothing reacts to it
+  // The visibility the server has for each clicked person. They may no longer be on the page, for example after the
+  // view filter changed. This is a plain Map on purpose, because nothing needs to react to it.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const clickedHidden = new Map<string, boolean>();
 
@@ -148,7 +155,7 @@
     overrides = next;
   };
 
-  // only what was clicked: the view filter is not part of it
+  // Only the clicked people are reset. The view filter stays as it is.
   const handleReset = () => {
     overrides = new Map();
   };
@@ -159,16 +166,17 @@
     }
   };
 
-  // every list in use that failed is asked again, not only the one the next page comes from: with the first page of the
-  // visible people failed, the next page is nominally the hidden list. A list whose next page failed asks for that page
-  // only (a refetch would download every loaded page again), and one that is off is left alone.
+  // Retries every list in use that failed, not only the one the next page comes from: if the first page of the visible
+  // people failed, the next page would nominally come from the hidden list. A list whose next page failed asks for that
+  // page only, because a refetch would download every loaded page again. Lists that are switched off are left alone.
   const handleRetry = () => {
     const inUse = everythingHidden ? [] : partitioned ? [visibleQuery, hiddenQuery] : [allQuery];
     for (const query of inUse) {
       if (!query.isError) {
         continue;
       }
-      // the query says what failed: the page after the loaded ones, or the pages that are loaded (a refresh after a save)
+      // Ask again for the part that failed: the page after the loaded ones, or the loaded pages (for example after a
+      // save).
       void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch());
     }
   };
@@ -182,7 +190,7 @@
     if (saveProgress) {
       return;
     }
-    // what the server already has is not sent, whatever made the override stale
+    // Do not send changes the server already has, whatever made the override outdated.
     const serverHidden: Record<string, boolean> = Object.fromEntries(clickedHidden);
     for (const person of loadedPeople) {
       serverHidden[person.id] = person.isHidden;
@@ -195,7 +203,8 @@
       return;
     }
 
-    // the server writes every person, so a large change is sent in batches to show progress and to keep what is saved
+    // The server writes every person in a request, so a large change is sent in batches. This shows progress and keeps
+    // what is already saved if a later batch fails.
     const results: BulkIdResponseDto[] = [];
     saveProgress = { saved: 0, total: changes.length };
     try {
@@ -203,8 +212,8 @@
         const batch = changes.slice(start, start + peopleManageSettings.saveBatchSize);
         let batchResults: BulkIdResponseDto[] | undefined;
         let failure: unknown;
-        // a batch that gets no answer is a failed batch, not a save that never ends: the request is aborted, and the
-        // wait for it is dropped too, in case nothing along the way reacts to the abort
+        // A batch that gets no answer counts as failed, so a save can never run forever. The request is aborted, and
+        // the wait for it is stopped as well, in case nothing along the way reacts to the abort.
         const request = new AbortController();
         let timedOut = false;
         const timer = setTimeout(() => {
@@ -241,21 +250,21 @@
           return;
         }
 
-        // the overrides stay until the end: the grid still shows the old visibility for people already saved
+        // Keep the overrides until the end, because the grid still shows the old visibility for people already saved.
         results.push(...batchResults);
         saveProgress = { saved: start + batch.length, total: changes.length };
       }
 
       const allSaved = results.every(({ success }) => success);
-      // people the server refused stay pending, so Done can retry them: stay until everyone is saved
+      // People the server refused stay pending so that Done can retry them, so the page stays until everyone is saved.
       commitSaved(results, changes, !allSaved);
       showVisibilityToasts(results);
-      // a save that outlasts the page (the user went elsewhere meanwhile) must not pull the app back
+      // Do not navigate if the user has already left this page while the save was running.
       if (allSaved && !destroyed) {
         void goto(Route.people());
       }
     } catch (error) {
-      // whatever goes wrong, the button must not be left loading
+      // Report any unexpected error. The finally block below resets the loading state of the button.
       console.error('[people/manage] save failed', error);
       handleError(error, $t('errors.unable_to_change_visibility', { values: { count: changes.length } }));
     } finally {
@@ -263,7 +272,8 @@
     }
   };
 
-  // the cached people still hold the old visibility, and the saved ones must not flip back once their overrides go
+  // The cached people still hold the old visibility. Update the saved ones, so they do not flip back when their
+  // overrides are removed.
   const commitSaved = (results: BulkIdResponseDto[], changes: { id: string; isHidden: boolean }[], stay: boolean) => {
     const sent: Record<string, boolean> = Object.fromEntries(changes.map(({ id, isHidden }) => [id, isHidden]));
     const saved: Record<string, boolean> = Object.fromEntries(
@@ -285,8 +295,8 @@
     for (const [id, isHidden] of Object.entries(saved)) {
       clickedHidden.set(id, isHidden);
     }
-    // The order of the people on the server has changed. Leaving the page, the next visit refetches; staying, the grid
-    // refetches now, and a refetch that fails leaves the committed people as they are.
+    // The order of the people on the server has changed. When leaving the page, the next visit refetches. When staying,
+    // the grid refetches now, and if that refetch fails the committed people stay as they are.
     void queryClient.invalidateQueries({
       queryKey: QueryKeys.peoplePages({}),
       refetchType: stay ? 'active' : 'none',
@@ -315,8 +325,8 @@
     map.set(person.id, isHidden);
   };
 
-  // the menu items show which filter is on by an icon only, and the menu has no checked state to give them: the button
-  // that opens it says what is on
+  // The menu items only show the active filter with an icon and cannot show a checked state, so the button that opens
+  // the menu names the active filter instead.
   const menuLabel = $derived(
     everythingHidden
       ? `${$t('show_and_hide_people')}: ${$t('hide_all_people')}`
@@ -439,7 +449,7 @@
         {/snippet}
       </PeopleInfiniteScroll>
       {#if people.length === 0 && (canLoadMore || fetching) && !loadFailed}
-        <!-- nobody to show yet, and more is on its way: never an empty frame -->
+        <!-- Nobody to show yet, but more is on its way, so never show an empty frame. -->
         <div class="flex w-full justify-center p-8">
           <LoadingSpinner />
         </div>

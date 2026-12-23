@@ -10,23 +10,34 @@ import {
 } from '#lib/utils/person-photo.ts';
 import { browser } from '$app/env';
 
+// How long the pointer must rest on a face before anything is looked up or loaded.
 const HOVER_INTENT_MS = 200;
+// How many faces may be preloaded at the same time.
 const PRELOAD_PARALLEL = 2;
-// total lookups in flight (preload and hover); the hovered face may use the slot preloading leaves free
+// Total lookups running at once (preloads and hovers). A hovered face may use the slot that preloading leaves free.
 const MAX_PARALLEL = 3;
+// How long a person with no usable thumbnail yet (not_ready) is not looked up again.
 const NOT_READY_TTL_MS = 300_000;
+// How long all lookups pause after the server could not be reached or rejected the sign-in.
 const SERVER_BACKOFF_MS = 30_000;
+// How long a person whose lookup timed out (busy) is skipped, so one slow person does not block the others.
 const SLOW_PERSON_PARK_MS = 300_000;
+// How long after the last key press in a text field previews stay hidden.
 const TYPING_QUIET_MS = 2000;
-// successful lookups survive page loads, so a warm load or hover costs no search or face request
+// Browser storage key of the on/off setting.
 const ENABLED_KEY = 'face-preview-enabled';
+// Successful lookups are kept in browser storage, so a later page load or hover needs no search or face request.
 const LOOKUPS_KEY = 'face-preview-lookups-v1';
 const LOOKUPS_MAX = 500;
+// Stored lookups expire after one day.
 const LOOKUPS_TTL_MS = 86_400_000;
+// Saving is delayed so that several lookups in a row cause only one write.
 const LOOKUPS_SAVE_DELAY_MS = 2000;
-// the user the stored lookups belong to, so another account (or an external logout) never sees them
+// Id of the user the stored lookups belong to, so another account never sees them, also after a logout that
+// happened outside the app.
 const LOOKUPS_USER_KEY = 'face-preview-lookups-user';
-// a photo without a face box is likely a failed face request: kept for a short while, then looked up again
+// A photo without a face box probably means the face request failed, so it is kept only briefly and then looked up
+// again.
 const BOXLESS_TTL_MS = 60_000;
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
 const NON_TEXT_INPUT_TYPES = new Set(['checkbox', 'radio', 'button', 'submit']);
@@ -67,19 +78,20 @@ const parseStored = (raw: string | null | undefined): [string, StoredLookup][] =
       isStoredLookup(entry[1]),
     );
   } catch {
-    // corrupt data: nothing persisted
+    // The stored data is corrupt, so treat it as empty.
     return [];
   }
 };
 
-// corrupt or blocked storage must not break the importing page: the setting then lives in memory only
+// Corrupt or blocked browser storage must not break the page that imports this file. The setting is then kept in
+// memory only.
 const createEnabledSetting = (): { current: boolean } => {
   try {
     return new PersistedLocalStorage<boolean>(ENABLED_KEY, false, {
       valid: (value): value is boolean => typeof value === 'boolean',
     });
   } catch {
-    // a corrupt stored value: the first toggle overwrites it, unless storage is not writable
+    // The stored value is corrupt. The first toggle overwrites it, unless the storage cannot be written to.
     let current = false;
     return {
       get current() {
@@ -90,7 +102,7 @@ const createEnabledSetting = (): { current: boolean } => {
         try {
           localStorage.setItem(ENABLED_KEY, JSON.stringify(value));
         } catch {
-          // not writable: in memory only
+          // The storage cannot be written to, so the setting stays in memory only.
         }
       },
     };
@@ -114,24 +126,27 @@ const isEditable = (element: EventTarget | null) =>
 class FacePreviewManager {
   #enabled = createEnabledSetting();
   #photos = new Map<string, PersonPhoto>();
-  // photos taken from the persisted store rather than looked up, so a failed load can fall back to a fresh lookup
+  // Photos that came from browser storage instead of a fresh lookup, so a photo that fails to load can be looked up
+  // again.
   #restored = new WeakSet<PersonPhoto>();
   #stored = new Map<string, StoredLookup>();
   #storedLoaded = false;
-  // entries changed here since the last save; only these overwrite what another tab stored
+  // Entries changed in this tab since the last save. Only these overwrite what another tab has stored.
   #dirty = new Set<string>();
   #userId: string | undefined;
-  // photos kept without a face box, with the time they are looked up again
+  // Photos kept without a face box, with the time after which they are looked up again.
   #boxlessUntil = new WeakMap<PersonPhoto, number>();
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #updatedAt = new Map<string, string | undefined>();
   #lookups = new Map<string, { deep: boolean; signal?: AbortSignal; result: Promise<PersonPhotoResult> }>();
-  // non-transient failures (no_photo for the session, not_ready for a while), so repeated hovers don't redo the lookup
+  // Failures that will not fix themselves soon (no_photo for the whole session, not_ready for a while), so hovering
+  // again does not repeat the lookup.
   #settled = new Map<string, { failure: 'no_photo' | 'not_ready'; until: number }>();
   #slotWaiters: (() => void)[] = [];
   #visibleFaces = new Map<string, { element: HTMLElement; top: number }>();
   #observedPeople = new Map<Element, string>();
-  // observed elements per person, so tearing down a long grid does not rescan every element per card
+  // Number of observed elements per person. Without it, removing a long grid of cards would rescan every element for
+  // each card.
   #observedCounts = new Map<string, number>();
   #preloaded = new Set<string>();
   #parkedUntil = new Map<string, number>();
@@ -154,10 +169,11 @@ class FacePreviewManager {
     this.#injectedStorage = storage;
     if (browser && !storage) {
       addEventListener('pagehide', () => this.#save());
-      // pagehide is unreliable on mobile, where the page is often just hidden
+      // The pagehide event is unreliable on mobile, where the page is often only hidden, so also save when the page
+      // becomes hidden.
       document.addEventListener('visibilitychange', () => document.hidden && this.#save());
     }
-    // lookups are tied to the signed-in user's library
+    // Lookups depend on the signed-in user's library, so they must follow sign-in and sign-out.
     eventManager.on({
       AuthLogout: () => this.#clearLookups(),
       AuthLogin: ({ userId }) => this.#setUser(userId),
@@ -169,7 +185,7 @@ class FacePreviewManager {
     return this.#enabled.current;
   }
 
-  // no hover on touch-only devices, so there is nothing to preview
+  // Touch-only devices have no hover, so there is nothing to preview.
   get supported() {
     return !browser || !matchMedia('(hover: none)').matches;
   }
@@ -178,7 +194,7 @@ class FacePreviewManager {
     try {
       this.#enabled.current = value;
     } catch {
-      // storage refused the write: the setting lives in memory only
+      // The storage refused the write, so the setting stays in memory only.
       this.#enabled = { current: value };
     }
     if (value) {
@@ -197,7 +213,7 @@ class FacePreviewManager {
     if (!this.enabled || this.#isTyping() || !document.hasFocus()) {
       return;
     }
-    // nothing is looked up or loaded until the pointer has rested on the face
+    // Wait until the pointer has rested on the face, so that moving across a grid does not start lookups.
     const timer = setTimeout(() => {
       const intent = this.#intent;
       this.#intent = undefined;
@@ -236,10 +252,11 @@ class FacePreviewManager {
     if (this.#photos.get(personId) === photo) {
       this.#photos.delete(personId);
       this.#preloaded.delete(personId);
-      // a stored copy would be restored by the next hover and fail the same way
+      // Forget the stored copy too, otherwise the next hover would restore it and fail the same way.
       this.#forget(personId);
       if (this.#restored.has(photo)) {
-        // the stored photo is gone; look it up afresh once (the new photo is not restored, so this cannot loop)
+        // The stored photo no longer exists, so look the person up again. The new photo does not count as restored, so
+        // this cannot loop.
         if (this.hovered?.personId === personId) {
           this.#start(personId, this.hovered.x, this.hovered.y);
         }
@@ -287,7 +304,7 @@ class FacePreviewManager {
 
   observe(element: HTMLElement, personId: string, updatedAt?: string) {
     if (this.#updatedAt.has(personId) && this.#updatedAt.get(personId) !== updatedAt) {
-      // the person changed, so what was found for the old version may no longer be right
+      // The person was updated, so what was found for the old version may no longer be right.
       this.#photos.delete(personId);
       this.#settled.delete(personId);
       this.#preloaded.delete(personId);
@@ -313,7 +330,7 @@ class FacePreviewManager {
     if (personId && this.#visibleFaces.get(personId)?.element === element) {
       this.#visibleFaces.delete(personId);
     }
-    // kept while something is remembered about the person, so a later change is still noticed
+    // Keep the version while anything is remembered about the person, so a later change is still noticed.
     if (
       personId &&
       !this.#photos.has(personId) &&
@@ -355,12 +372,13 @@ class FacePreviewManager {
         };
       })
       .catch(() => {
-        // aborted: the hover ended or moved on
+        // The lookup was aborted because the hover ended or moved to another face.
       });
   }
 
   #isTyping() {
-    // only recent key presses count: a field that merely keeps focus (e.g. a search bar) must not block previews
+    // Only recent key presses count. A field that merely keeps focus (for example a search bar) must not block
+    // previews.
     return Date.now() - this.#lastKeyAt < TYPING_QUIET_MS;
   }
 
@@ -416,7 +434,8 @@ class FacePreviewManager {
     const result: Promise<PersonPhotoResult> = this.#find(personId, deep, signal)
       .then((found) => {
         if (found.photo) {
-          // a person updated mid-lookup: the photo may be for the old version, so it is shown but not kept
+          // If the person was updated during the lookup, the photo may belong to the old version. It is shown, but not
+          // kept.
           if (this.#updatedAt.get(personId) === updatedAt) {
             this.#photos.set(personId, found.photo);
             if (found.photo.box === null) {
@@ -427,7 +446,7 @@ class FacePreviewManager {
         } else if (found.failure === 'no_photo') {
           this.#settled.set(personId, { failure: found.failure, until: Infinity });
         } else if (found.failure === 'not_ready' && deep) {
-          // a light lookup checks fewer candidates, so only a deep one is conclusive
+          // A light lookup checks fewer candidate photos, so only a deep lookup is conclusive.
           this.#settled.set(personId, { failure: found.failure, until: Date.now() + NOT_READY_TTL_MS });
         }
         return found;
@@ -441,7 +460,7 @@ class FacePreviewManager {
     return result;
   }
 
-  // preloads take their slot in #pump; a hover lookup takes (or waits for) one here
+  // Preloads reserve their slot in #pump. A hover (deep) lookup takes a slot here, or waits until one is free.
   async #find(personId: string, deep: boolean, signal?: AbortSignal) {
     if (!deep) {
       return findPersonPhoto(personId, { deep });
@@ -497,7 +516,8 @@ class FacePreviewManager {
     }, delayMs);
   }
 
-  // same-person pointer moves never call show() again, so a failed message would stay until the pointer leaves
+  // Moving the pointer within the same face never calls show() again, so without this retry an error message would stay
+  // until the pointer leaves the face.
   #retryHovered() {
     const hovered = this.hovered;
     const status = hovered?.view.status;
@@ -560,7 +580,7 @@ class FacePreviewManager {
       }
       this.#preloaded.add(personId);
       this.#preloading++;
-      // a rejection means it joined a hover lookup that was aborted; allow a later preload
+      // A rejection means this preload joined a hover lookup that was aborted, so allow it to be preloaded later.
       void this.#lookup(personId, false)
         .then((result) => this.#recordFailure(personId, result))
         .catch(() => this.#preloaded.delete(personId))
@@ -572,7 +592,7 @@ class FacePreviewManager {
     }
   }
 
-  // the photo in memory, else a persisted one that is still current (same person version, under a day old)
+  // Returns the photo from memory, or else a stored one that is still current (same person version, under a day old).
   #cachedPhoto(personId: string) {
     const photo = this.#photos.get(personId);
     if (photo && (this.#boxlessUntil.get(photo) ?? Infinity) > Date.now()) {
@@ -582,7 +602,7 @@ class FacePreviewManager {
       this.#photos.delete(personId);
       this.#preloaded.delete(personId);
     }
-    // without a version there is nothing to tell a current entry from an outdated one
+    // Without the person's version there is no way to tell a current entry from an outdated one.
     const updatedAt = this.#updatedAt.get(personId);
     const entry = updatedAt === undefined ? undefined : this.#store().get(personId);
     if (!entry) {
@@ -606,14 +626,15 @@ class FacePreviewManager {
     try {
       return this.#storage()?.getItem(key);
     } catch {
-      // unavailable storage: nothing was kept
+      // The storage is unavailable, so nothing was stored.
     }
   }
 
-  // read once; unreadable or corrupt data means starting empty
+  // The stored lookups are read only once. Unreadable or corrupt data means starting empty.
   #store() {
     const stored = this.#stored;
-    // a manager created after the sign-in event (client-side navigation) has not learned the user yet
+    // After client-side navigation this manager can be created after the sign-in event, so it has not learned the user
+    // yet.
     if (this.#userId === undefined && authManager.authenticated) {
       this.#setUser(authManager.user.id);
     }
@@ -629,7 +650,8 @@ class FacePreviewManager {
   }
 
   #persist(personId: string, photo: PersonPhoto, updatedAt?: string) {
-    // a photo without a face box would be cached for a day, although the box may only be missing for now
+    // Do not store a photo without a face box. It would be reused for a day, although the box may be missing only for
+    // now.
     if (updatedAt === undefined || photo.box === null) {
       return;
     }
@@ -652,7 +674,8 @@ class FacePreviewManager {
     this.#dropLookups();
   }
 
-  // another account than the stored lookups belong to (also after a logout that emitted no event, e.g. OAuth)
+  // Drops the stored lookups when they belong to another account. This also covers a logout that sent no event, such as
+  // an OAuth logout.
   #setUser(userId: string) {
     if (this.#userId === userId) {
       return;
@@ -663,7 +686,7 @@ class FacePreviewManager {
       try {
         this.#storage()?.setItem(LOOKUPS_USER_KEY, userId);
       } catch {
-        // unavailable storage
+        // The storage is unavailable.
       }
     }
   }
@@ -683,7 +706,7 @@ class FacePreviewManager {
         this.#storage()?.removeItem(LOOKUPS_USER_KEY);
       }
     } catch {
-      // unavailable storage: nothing was kept
+      // The storage is unavailable, so nothing was stored.
     }
   }
 
@@ -698,7 +721,7 @@ class FacePreviewManager {
     }
   }
 
-  // writes are batched, so a burst of lookups costs one write
+  // Writes are batched, so a burst of lookups causes only one write.
   #scheduleSave() {
     if (this.#saveTimer) {
       return;
@@ -714,12 +737,12 @@ class FacePreviewManager {
     this.#saveTimer = undefined;
     try {
       if (this.#userId !== undefined && this.#read(LOOKUPS_USER_KEY) !== this.#userId) {
-        // another tab logged out or signed in as someone else: this snapshot is not theirs to write
+        // Another tab logged out or signed in as someone else, so this tab's stored lookups must not be written.
         this.#stored.clear();
         this.#dirty.clear();
         return;
       }
-      // merge with what other tabs stored meanwhile; only entries changed here win
+      // Merge with what other tabs stored in the meantime. Entries changed in this tab win.
       for (const [personId, entry] of parseStored(this.#read(LOOKUPS_KEY))) {
         const own = this.#stored.get(personId);
         if (!this.#dirty.has(personId) && (!own || own.savedAt < entry.savedAt)) {
@@ -730,7 +753,7 @@ class FacePreviewManager {
       this.#evictOldest();
       this.#storage()?.setItem(LOOKUPS_KEY, JSON.stringify(Object.fromEntries(this.#stored)));
     } catch {
-      // quota or unavailable storage: lookups are simply not kept
+      // The storage quota is full or the storage is unavailable, so the lookups are simply not stored.
     }
   }
 
@@ -742,7 +765,8 @@ class FacePreviewManager {
     const now = Date.now();
     const blockedUntil = result.failure === 'busy' ? (this.#parkedUntil.get(personId) ?? 0) : this.#backoffUntil;
     if (now < blockedUntil) {
-      // keep the block as is, but retry a hovered face when it ends (a park outlasts the 30 s timer)
+      // Keep the block as it is, but retry the hovered face when the block ends. A park lasts longer than the 30 second
+      // retry timer, so that timer alone would not cover it.
       if (this.hovered?.personId === personId) {
         this.#retryAfter(blockedUntil - now + 100);
       }

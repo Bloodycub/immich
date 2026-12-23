@@ -1,36 +1,37 @@
 import type en from '#i18n/en.json';
 
-// Static registry + matching + DOM helpers for the "Search settings" field on /user-settings.
+// Registry, matching and DOM helpers for the "Search settings" field on the user settings page.
 //
-// Collapsed accordions are not in the DOM, so every user setting is listed here by i18n key.
-// Keep it in sync with `routes/(user)/user-settings/*.svelte` (keys are type-checked against en.json).
+// Collapsed accordions are not in the DOM, so the search cannot read the settings from the page.
+// Instead, every user setting is listed here by its translation (i18n) key. Keep this list in sync with the
+// components in `routes/(user)/user-settings/`. The compiler checks the keys against en.json.
 
 export type TranslationKey = Extract<keyof typeof en, string>;
 
 export type Translate = (key: TranslationKey, options?: { values?: Record<string, string | number> }) => string;
 
-/** Config-gated parts of the page: the accordion or row only renders when the server feature is enabled. */
+/** Server features that decide whether an accordion or row is shown on the settings page at all. */
 export type SettingFeature = 'oauth' | 'passkey' | 'apprise';
 export type SettingFeatures = Record<SettingFeature, boolean>;
 
 type Section = { key: string; titleKey: TranslationKey; subtitleKey: TranslationKey; requires?: SettingFeature };
 
 export type SettingEntry = {
-  /** Accordion keys that must be open, outer to inner (the `isOpen` query parameter). */
+  /** Keys of the accordions that must be open to show this setting, outermost first (the `isOpen` query parameter). */
   path: string[];
-  /** Title i18n key of every accordion in `path`, outer to inner. */
+  /** Title translation key of every accordion in `path`, in the same order. */
   sectionTitleKeys: TranslationKey[];
   titleKey: TranslationKey;
   subtitleKey?: TranslationKey;
-  /** ICU values for the title (the passkeys title is a plural). */
+  /** Values for the ICU message format of the title (the passkeys title is a plural). */
   titleValues?: Record<string, string | number>;
-  /** When the same title appears several times in one section, which one (0-based). */
+  /** Picks one of several elements with the same title in one section (counting from 0). */
   nth?: number;
-  /** The entry is the accordion itself. */
+  /** Set when the entry is the accordion itself rather than a setting inside it. */
   isSection?: boolean;
-  /** Highlight the title element itself instead of the whole row (headings, buttons). */
+  /** Highlights the title element itself instead of the whole row (used for headings and buttons). */
   noClimb?: boolean;
-  /** Only rendered when this server feature is enabled; hidden from the results otherwise. */
+  /** The setting only exists when this server feature is enabled, so it is left out of the results otherwise. */
   requires?: SettingFeature;
 };
 
@@ -65,7 +66,7 @@ const sections: Record<string, Section> = {
     subtitleKey: 'user_purchase_settings_description',
   },
   sharing: { key: 'sharing', titleKey: 'sharing', subtitleKey: 'manage_sharing_with_other_users' },
-  // nested in "feature"
+  // These accordions are nested inside "feature".
   albums: { key: 'albums', titleKey: 'albums', subtitleKey: 'albums_feature_description' },
   folders: { key: 'folders', titleKey: 'folders', subtitleKey: 'folders_feature_description' },
   memories: { key: 'memories', titleKey: 'time_based_memories', subtitleKey: 'photos_from_previous_years' },
@@ -75,7 +76,7 @@ const sections: Record<string, Section> = {
   tags: { key: 'tags', titleKey: 'tags', subtitleKey: 'tag_feature_description' },
   cast: { key: 'cast', titleKey: 'cast', subtitleKey: 'cast_description' },
   recentlyAdded: { key: 'recentlyAdded', titleKey: 'recently_added', subtitleKey: 'recently_added_description' },
-  // nested in "sharing"
+  // These accordions are nested inside "sharing".
   clusterGroup: { key: 'cluster-group', titleKey: 'people_cluster_group', subtitleKey: 'cluster_group_description' },
   partners: { key: 'partners', titleKey: 'partners', subtitleKey: 'partners_description' },
 };
@@ -86,7 +87,7 @@ const translateSection = (translate: Translate, titleKey: TranslationKey) =>
 
 const entries: SettingEntry[] = [];
 
-/** Registers the accordion itself plus the given settings; `parents` are the enclosing accordions. */
+/** Registers an accordion and the settings inside it. `parents` are the accordions it is nested in. */
 const add = (section: Section, items: Item[], parents: Section[] = []) => {
   const chain = [...parents, section];
   const base = { path: chain.map(({ key }) => key), sectionTitleKeys: chain.map(({ titleKey }) => titleKey) };
@@ -229,8 +230,9 @@ const allFeatures: SettingFeatures = { oauth: true, passkey: true, apprise: true
 
 const normalize = (value: string) => value.replaceAll(/\s+/g, ' ').trim().toLocaleLowerCase();
 
-// Case-insensitive substring match on the translated strings. Rank: title prefix, title substring,
-// section title, subtitle; registry order breaks ties.
+// Matches the query case-insensitively against the translated texts. Best matches come first:
+// title starts with the query, title contains it, section title contains it, then subtitle contains it.
+// Entries with the same rank keep their registry order.
 export const searchSettings = (
   query: string,
   translate: Translate,
@@ -265,9 +267,10 @@ export const searchSettings = (
       continue;
     }
 
-    // a section is its own "section"; settings show "Section › Setting"
+    // An accordion is its own section, so its label does not repeat the name. A setting is shown as "Section ›
+    // Setting".
     const labelParts = entry.isSection ? sectionTitles.slice(0, -1) : [...sectionTitles];
-    // the Apprise rows repeat the email rows' titles: say which channel the row belongs to
+    // The Apprise rows have the same titles as the email rows, so the label names the channel they belong to.
     if (entry.requires === 'apprise' && !normalize(title).includes('apprise')) {
       labelParts.push(translate('apprise'));
     }
@@ -294,7 +297,7 @@ const controlSelector = 'input, select, textarea, button, [role="switch"], [role
 
 const accordionContent = (accordion: Element) => accordion.querySelector(':scope > ul') ?? undefined;
 
-/** Finds an accordion by its (translated) heading inside `scope`, e.g. the opened parent accordion. */
+/** Finds an accordion by its translated heading inside `scope`, for example inside an opened parent accordion. */
 const findAccordion = (scope: ParentNode, title: string): HTMLElement | undefined => {
   const needle = normalize(title);
   for (const heading of scope.querySelectorAll('h2')) {
@@ -304,8 +307,8 @@ const findAccordion = (scope: ParentNode, title: string): HTMLElement | undefine
   }
 };
 
-// Finds the element of a setting in the DOM by its translated title (no data attributes needed).
-// Returns `undefined` while an accordion in the path is still closed or the setting is not rendered.
+// Finds the element of a setting in the page by its translated title, so no extra data attributes are needed.
+// Returns `undefined` while an accordion on the path is still closed or the setting is not rendered.
 export const findSettingElement = (
   root: ParentNode,
   entry: SettingEntry,
@@ -314,7 +317,7 @@ export const findSettingElement = (
 ): HTMLElement | undefined => {
   let scope: ParentNode = root;
   let accordion: HTMLElement | undefined;
-  // the nearest rendered parent is used when the setting itself (or a nested accordion) is not rendered
+  // With `fallbackToSection`, the closest accordion that is rendered stands in for a setting that is not.
   const nearest = () => (fallbackToSection ? accordion : undefined);
   for (const [index, titleKey] of entry.sectionTitleKeys.entries()) {
     const found = findAccordion(scope, translateSection(translate, titleKey));
@@ -357,7 +360,7 @@ export const findSettingElement = (
   return match as HTMLElement;
 };
 
-/** Resolves with the first non-undefined result of `find`, re-running it on every DOM mutation. */
+/** Resolves with the first result of `find` that is not undefined. `find` runs again after every page change. */
 export const waitFor = <T>(find: () => T | undefined, timeout = 2000): Promise<T | undefined> =>
   new Promise((resolve) => {
     const found = find();
@@ -387,8 +390,9 @@ export const HIGHLIGHT_DURATION = 2000;
 
 const highlightTimers = new WeakMap<HTMLElement, () => void>();
 
-// Highlights an element for ~2s with a primary-coloured ring and background (inline styles, no stylesheet).
-// With prefers-reduced-motion the ring is static; otherwise it pulses via the Web Animations API.
+// Highlights an element for about 2 seconds with a ring and background in the primary colour.
+// It uses inline styles, so no stylesheet is needed. If the user prefers reduced motion, the ring stays still.
+// Otherwise it fades in with the Web Animations API.
 export const highlightElement = (element: HTMLElement) => {
   highlightTimers.get(element)?.();
 
@@ -432,10 +436,10 @@ export const highlightElement = (element: HTMLElement) => {
   highlightTimers.set(element, clear);
 };
 
-/** Scrolls an element to the middle of the viewport and highlights it. */
+/** Scrolls an element to the middle of the screen and highlights it. */
 export const revealElement = async (element: HTMLElement) => {
   const reduced = prefersReducedMotion();
-  // let the accordion slide-in finish so the scroll target is stable
+  // Wait (at most 300 ms) for an opening accordion to finish sliding in. Otherwise the element moves after we scroll.
   const animations = document.getAnimations?.().filter((animation) => {
     const target = (animation.effect as KeyframeEffect | null)?.target;
     return target instanceof Element && target.contains(element);
