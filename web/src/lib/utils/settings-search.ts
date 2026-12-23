@@ -234,7 +234,6 @@ const normalize = (value: string) => value.replaceAll(/\s+/g, ' ').trim().toLoca
 export const searchSettings = (
   query: string,
   translate: Translate,
-  limit = SETTINGS_SEARCH_LIMIT,
   features: SettingFeatures = allFeatures,
 ): SettingResult[] => {
   const needle = normalize(query);
@@ -285,7 +284,7 @@ export const searchSettings = (
 
   return [...ranked]
     .sort((a, b) => a.rank - b.rank || a.order - b.order)
-    .slice(0, limit)
+    .slice(0, SETTINGS_SEARCH_LIMIT)
     .map(({ entry, title, sectionLabel, label }) => ({ entry, title, sectionLabel, label }));
 };
 
@@ -390,7 +389,7 @@ const highlightTimers = new WeakMap<HTMLElement, () => void>();
 
 // Highlights an element for ~2s with a primary-coloured ring and background (inline styles, no stylesheet).
 // With prefers-reduced-motion the ring is static; otherwise it pulses via the Web Animations API.
-export const highlightElement = (element: HTMLElement, duration = HIGHLIGHT_DURATION) => {
+export const highlightElement = (element: HTMLElement) => {
   highlightTimers.get(element)?.();
 
   const previous = {
@@ -429,9 +428,8 @@ export const highlightElement = (element: HTMLElement, duration = HIGHLIGHT_DURA
     Object.assign(element.style, previous);
     highlightTimers.delete(element);
   };
-  const timer = setTimeout(clear, duration);
+  const timer = setTimeout(clear, HIGHLIGHT_DURATION);
   highlightTimers.set(element, clear);
-  return clear;
 };
 
 /** Scrolls an element to the middle of the viewport and highlights it. */

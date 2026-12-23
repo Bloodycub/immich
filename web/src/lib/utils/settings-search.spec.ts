@@ -68,22 +68,22 @@ describe(searchSettings.name, () => {
 describe('config-gated settings', () => {
   const off = { oauth: false, passkey: false, apprise: false };
   const sectionKeys = (query: string, features = off) =>
-    searchSettings(query, translate, 8, features).map(({ entry }) => entry.path.at(-1));
+    searchSettings(query, translate, features).map(({ entry }) => entry.path.at(-1));
 
   it('hides oauth, passkey and apprise entries when the feature is disabled', () => {
     expect(sectionKeys('oauth')).not.toContain('oauth');
     expect(sectionKeys('passkey')).not.toContain('passkeys');
-    expect(searchSettings('apprise', translate, 8, off)).toEqual([]);
+    expect(searchSettings('apprise', translate, off)).toEqual([]);
   });
 
   it('lists them when the feature is enabled', () => {
     expect(sectionKeys('oauth', { ...off, oauth: true })).toContain('oauth');
     expect(sectionKeys('passkey', { ...off, passkey: true })).toContain('passkeys');
-    expect(searchSettings('apprise', translate, 8, { ...off, apprise: true }).length).toBeGreaterThan(0);
+    expect(searchSettings('apprise', translate, { ...off, apprise: true }).length).toBeGreaterThan(0);
   });
 
   it('tells the Apprise rows from the email rows that share their title', () => {
-    const labels = searchSettings('album added', translate, 8, { ...off, apprise: true }).map(({ label }) => label);
+    const labels = searchSettings('album added', translate, { ...off, apprise: true }).map(({ label }) => label);
 
     expect(labels).toEqual(['Notifications › Album added', 'Notifications › Apprise › Album added']);
   });

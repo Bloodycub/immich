@@ -1,5 +1,7 @@
 # Fork changes (web)
 
+> **All features have been tested by hand** on a real library, in addition to the automated tests listed at the end.
+
 Personal fork of [Immich](https://github.com/immich-app/immich). This branch (`feat/web-face-preview-on-hover`,
 based on v4.0.1) adds tools for cleaning up faces in large libraries and a few settings shortcuts. It is **not** an
 upstream pull request. All changes are in the web app (`web/`) and translations (`i18n/en.json`); the server is

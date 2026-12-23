@@ -6,10 +6,6 @@ export class PeopleSelection {
   readonly #ids = new SvelteSet<string>();
   #anchor: string | undefined;
 
-  get ids() {
-    return this.#ids;
-  }
-
   has(id: string) {
     return this.#ids.has(id);
   }

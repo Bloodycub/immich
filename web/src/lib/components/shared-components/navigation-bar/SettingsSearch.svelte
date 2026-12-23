@@ -30,7 +30,7 @@
     passkey: configQuery.data.passkey.enabled,
     apprise: configQuery.data.notifications.apprise.enabled,
   });
-  const results = $derived(searchSettings(query, $t, undefined, features));
+  const results = $derived(searchSettings(query, $t, features));
   const expanded = $derived(open && query.trim() !== '');
   const activeId = $derived(expanded && results.length > 0 ? optionId(activeIndex) : undefined);
 
@@ -77,7 +77,9 @@
         break;
       }
       case 'Enter': {
-        // Enter that confirms an IME composition must not pick a result
+        // When typing with an input method (IME, e.g. for Chinese, Japanese or Korean), the first Enter only confirms
+        // the composed characters. That Enter must not also pick a search result, so it is ignored here; the next
+        // Enter picks the highlighted result as usual.
         // eslint-disable-next-line unicorn/prefer-keyboard-event-key -- keyCode 229 is the only signal in browsers that report no isComposing
         if (event.isComposing || event.keyCode === 229) {
           break;

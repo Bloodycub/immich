@@ -1,5 +1,6 @@
 import { queryClient } from '#lib/queries/client.ts';
 import { QueryKeys } from '#lib/queries/query-keys.ts';
+import { isNamed } from '#lib/utils/person.ts';
 import {
   deleteAssets,
   deletePeople,
@@ -31,8 +32,6 @@ export type DeletePlan = {
 export type PeopleBulkDeleteResult = { deletedIds: string[]; trashed: number };
 
 export type DeleteProgress = { stage: 'trash' | 'people'; done: number; total: number };
-
-const isNamed = (person: { name?: string | null }) => !!person.name?.trim();
 
 /** A search can be abandoned although the transport ignores the signal: stop waiting for it as well. */
 export const abortable = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {

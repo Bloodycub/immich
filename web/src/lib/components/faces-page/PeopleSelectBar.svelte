@@ -6,7 +6,6 @@
 
   type Props = {
     count: number;
-    disabled?: boolean;
     /** Tooltip explaining why Delete is disabled */
     deleteBlockedReason?: string;
     onMerge: () => void;
@@ -14,7 +13,7 @@
     onCancel: () => void;
   };
 
-  let { count, disabled = false, deleteBlockedReason, onMerge, onDelete, onCancel }: Props = $props();
+  let { count, deleteBlockedReason, onMerge, onDelete, onCancel }: Props = $props();
 </script>
 
 <ControlAppBar onClose={onCancel}>
@@ -25,7 +24,7 @@
     </div>
   {/snippet}
   {#snippet trailing()}
-    <Button leadingIcon={mdiMerge} size="small" shape="round" {disabled} onclick={onMerge}>
+    <Button leadingIcon={mdiMerge} size="small" shape="round" onclick={onMerge}>
       {$t('merge')}
     </Button>
     <Button
@@ -34,12 +33,12 @@
       shape="round"
       color="danger"
       title={deleteBlockedReason}
-      disabled={disabled || !!deleteBlockedReason}
+      disabled={!!deleteBlockedReason}
       onclick={onDelete}
     >
       {$t('delete')}
     </Button>
-    <Button size="small" shape="round" variant="ghost" color="secondary" {disabled} onclick={onCancel}>
+    <Button size="small" shape="round" variant="ghost" color="secondary" onclick={onCancel}>
       {$t('cancel')}
     </Button>
   {/snippet}

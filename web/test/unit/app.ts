@@ -375,7 +375,6 @@ export const createApp = () => {
         deleteDialog: {
           confirmButton: dialog.getByRole('button', { name: 'delete', exact: true }),
           cancelButton: dialog.getByRole('button', { name: 'cancel', exact: true }),
-          closeButton: dialog.getByRole('button', { name: 'close', exact: true }),
           retryButton: dialog.getByRole('button', { name: 'retry', exact: true }),
           counting: dialog.getByTestId('delete-counting'),
           alert: dialog.getByRole('alert'),
