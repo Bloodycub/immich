@@ -3,11 +3,14 @@
   import type { PersonPhoto } from '#lib/utils/person-photo.ts';
   import { t } from 'svelte-i18n';
 
+  // Largest size of the photo inside the popup, in pixels
   const MAX_WIDTH = 480;
   const MAX_HEIGHT = 360;
+  // Gap between the mouse pointer and the popup
   const POINTER_OFFSET = 16;
+  // Smallest gap kept between the popup and the edges of the window
   const VIEWPORT_MARGIN = 4;
-  // the popup's p-1.5 on both sides
+  // Padding around the photo inside the popup: the p-1.5 class is 6 px on each side, so 12 px in total
   const POPUP_PADDING = 12;
 
   const statusMessages = {
@@ -30,13 +33,18 @@
   const hovered = $derived(facePreviewManager.hovered);
   const photo = $derived(hovered?.view.photo);
   const status = $derived(hovered?.view.status);
-  // the small thumbnail shows at once; the large preview replaces it once it has loaded
+  // Which image the popup shows. The small thumbnail is usually cached already, so it appears at once and the popup is
+  // never empty. The larger preview downloads in the background (see the effect below) and replaces the thumbnail as
+  // soon as it has finished loading (previewReady). Photos without a thumbnail show the preview directly.
   const shownSrc = $derived(photo && (photo.thumbnailSrc && previewReady !== photo ? photo.thumbnailSrc : photo.src));
   const size = $derived.by(() => {
     if (!photo || loaded?.photo !== photo) {
       return;
     }
-    // the popup (image plus padding) must also fit a small window; innerWidth is 0 until measured
+    // Shrink the photo, keeping its shape, so it is at most MAX_WIDTH x MAX_HEIGHT and the whole popup (photo, padding
+    // and the margin to each window edge) still fits in a small browser window. innerWidth/innerHeight are 0 until the
+    // window has been measured; until then only the MAX_ limits apply. Math.max(…, 1) keeps the scale positive in a
+    // window too small for any photo.
     const maxWidth = innerWidth > 0 ? Math.min(MAX_WIDTH, innerWidth - 2 * VIEWPORT_MARGIN - POPUP_PADDING) : MAX_WIDTH;
     const maxHeight =
       innerHeight > 0 ? Math.min(MAX_HEIGHT, innerHeight - 2 * VIEWPORT_MARGIN - POPUP_PADDING) : MAX_HEIGHT;
