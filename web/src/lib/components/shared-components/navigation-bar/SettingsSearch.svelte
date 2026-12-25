@@ -9,11 +9,23 @@
     searchSettings,
     waitFor,
     type SettingResult,
+    type Translate,
   } from '#lib/utils/settings-search.ts';
-  import { Icon } from '@immich/ui';
-  import { mdiMagnify } from '@mdi/js';
+  import { Icon, IconButton } from '@immich/ui';
+  import { mdiClose, mdiMagnify } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
+  type Props = {
+    /** Returns the settings that match the query. Without it, the user settings are searched. */
+    search?: (query: string, translate: Translate) => SettingResult[];
+    /** `navbar` looks like the photo search in the top bar, `page` like a search box inside a page. */
+    variant?: 'navbar' | 'page';
+  };
+
+  const { search, variant = 'navbar' }: Props = $props();
+  const isPage = $derived(variant === 'page');
+
+  let input = $state<HTMLInputElement>();
   let query = $state('');
   let open = $state(false);
   let activeIndex = $state(0);
@@ -23,14 +35,18 @@
   const optionId = (index: number) => `${id}-option-${index}`;
 
   const resultKey = ({ entry }: SettingResult) =>
-    `${entry.path.join('/')}:${entry.titleKey}:${entry.nth ?? 0}:${entry.isSection ? 's' : ''}`;
-  const configQuery = createPreloadedQuery(getUserConfigQuery);
-  const features = $derived({
-    oauth: configQuery.data.oauth.enabled,
-    passkey: configQuery.data.passkey.enabled,
-    apprise: configQuery.data.notifications.apprise.enabled,
-  });
-  const results = $derived(searchSettings(query, $t, features));
+    [...entry.path, entry.titleKey, JSON.stringify(entry.titleValueKeys), entry.nth ?? 0, entry.isSection].join(':');
+  // Only the user settings depend on server features. Their config is preloaded on the user settings page only, so it
+  // is not read when another registry is searched.
+  const configQuery = search ? undefined : createPreloadedQuery(getUserConfigQuery);
+  const features = $derived(
+    configQuery && {
+      oauth: configQuery.data.oauth.enabled,
+      passkey: configQuery.data.passkey.enabled,
+      apprise: configQuery.data.notifications.apprise.enabled,
+    },
+  );
+  const results = $derived(search ? search(query, $t) : searchSettings(query, $t, features));
   const expanded = $derived(open && query.trim() !== '');
   const activeId = $derived(expanded && results.length > 0 ? optionId(activeIndex) : undefined);
 
@@ -107,32 +123,57 @@
 <div class="relative z-auto w-full" {@attach focusOutside({ onFocusOut: close })} tabindex="-1">
   <div role="search" class="text-sm select-text">
     <label for="{id}-input" class="sr-only">{$t('search_settings')}</label>
-    <input
-      id="{id}-input"
-      bind:value={query}
-      type="text"
-      autocomplete="off"
-      class="w-full rounded-3xl border border-transparent bg-gray-200 py-4 ps-14 pe-14 text-immich-fg/75 transition-all max-md:py-2 dark:bg-immich-dark-gray dark:text-immich-dark-fg
-        {expanded ? 'rounded-b-none! shadow-[0_8px_20px_rgba(0,0,0,0.12)]' : ''}"
-      placeholder={$t('search_settings')}
-      role="combobox"
-      aria-expanded={expanded}
-      aria-controls={listboxId}
-      aria-autocomplete="list"
-      aria-activedescendant={activeId}
-      oninput={onInput}
-      onfocus={() => (open = true)}
-      onkeydown={onKeydown}
-    />
-    <div class="pointer-events-none absolute inset-y-0 inset-s-0 flex items-center ps-5 text-immich-fg/75">
-      <Icon icon={mdiMagnify} size="24" aria-hidden />
+    <div class="relative">
+      <input
+        id="{id}-input"
+        bind:this={input}
+        bind:value={query}
+        type="text"
+        autocomplete="off"
+        class="w-full border border-transparent bg-gray-200 text-immich-fg/75 transition-all dark:text-immich-dark-fg
+          {isPage ? 'rounded-2xl py-3 ps-12 pe-12 dark:bg-gray-800' : ''}
+          {isPage ? '' : 'rounded-3xl py-4 ps-14 pe-14 max-md:py-2 dark:bg-immich-dark-gray'}
+          {expanded ? 'rounded-b-none! shadow-[0_8px_20px_rgba(0,0,0,0.12)]' : ''}"
+        placeholder={$t('search_settings')}
+        role="combobox"
+        aria-expanded={expanded}
+        aria-controls={listboxId}
+        aria-autocomplete="list"
+        aria-activedescendant={activeId}
+        oninput={onInput}
+        onfocus={() => (open = true)}
+        onkeydown={onKeydown}
+      />
+      <div
+        class="pointer-events-none absolute inset-y-0 inset-s-0 flex items-center text-immich-fg/75 dark:text-immich-dark-fg/75
+          {isPage ? 'ps-3.5' : 'ps-5'}"
+      >
+        <Icon icon={mdiMagnify} size={isPage ? '20' : '24'} aria-hidden />
+      </div>
+      {#if isPage && query}
+        <div class="absolute inset-y-0 inset-e-2 flex items-center">
+          <IconButton
+            shape="round"
+            color="secondary"
+            variant="ghost"
+            size="small"
+            icon={mdiClose}
+            aria-label={$t('clear_value')}
+            onclick={() => {
+              clear();
+              input?.focus();
+            }}
+          />
+        </div>
+      {/if}
     </div>
 
     <ul
       id={listboxId}
       role="listbox"
       aria-label={$t('search_settings')}
-      class="absolute z-10 w-full overflow-hidden rounded-b-3xl border-t bg-white py-1 shadow-[0_8px_20px_rgba(0,0,0,0.12)] dark:bg-immich-dark-gray"
+      class="absolute z-10 w-full overflow-hidden border-t bg-white py-1 shadow-[0_8px_20px_rgba(0,0,0,0.12)] dark:bg-immich-dark-gray
+        {isPage ? 'rounded-b-2xl' : 'rounded-b-3xl'}"
       hidden={!expanded}
     >
       {#if results.length === 0}

@@ -1,7 +1,8 @@
 # Fork changes (web)
 
 **What this fork adds.** Every feature below has been **tested by hand on a real library and works**, in addition
-to the automated tests listed at the end.
+to the automated tests listed at the end. The two newest additions, Collapse all and the settings search on
+Administration > Settings, have only been checked with automated tests so far.
 
 1. [Face preview on hover](#1-face-preview-on-hover): see a photo of an unnamed person before naming or merging.
 2. [People page](#2-people-page-people): Hide unnamed / Hide named filter, and select mode with bulk merge and
@@ -9,7 +10,7 @@ to the automated tests listed at the end.
 3. [Merge picker](#3-merge-picker): Hide named people, selected people listed first.
 4. [Show & hide people](#4-show--hide-people-peoplemanage): the eye menu filters instantly; Done saves only the
    people you clicked.
-5. [Settings search and Collapse all](#5-search-in-user-settings) on the user and admin settings pages.
+5. [Settings search and Collapse all](#5-search-in-settings) on the user and admin settings pages.
 6. [Trash retention quick setting](#6-trash-retention-quick-setting) for admins.
 7. [Robustness](#7-robustness): a corrupt saved browser setting no longer breaks a page.
 
@@ -100,7 +101,7 @@ Screenshots use generated illustrations and demo data only.
   the page that failed.
 - Clicking through large libraries (~10k people) no longer freezes the page.
 
-## 5. Search in user settings
+## 5. Search in settings
 
 <img src="fork-screenshots/07-settings-search.png" width="720" alt="Settings search results for embe">
 
@@ -111,6 +112,10 @@ Screenshots use generated illustrations and demo data only.
   turned off (e.g. OAuth, passkeys) are not listed; "No results" is shown when nothing matches; Enter while composing
   text with an input method does not pick a result.
 - Known limitation: like the navigation bar search box it replaces, it is not shown on screens narrower than 640 px.
+- On Administration > Settings the page's own search box now finds individual settings (about 190 settings and
+  sections), not just section titles; picking one opens its section (and any nested sections) and highlights it. All
+  sections stay listed while you type, and the top bar keeps the photo search. The OAuth fields that the page labels
+  with raw names (such as `client_id` and `scope`) are not searchable.
 
 <img src="fork-screenshots/08-settings-collapse-all.png" width="720" alt="Collapse all button in the Settings header">
 
@@ -135,7 +140,7 @@ Screenshots use generated illustrations and demo data only.
 
 ## Testing
 
-- Unit/component tests (vitest browser mode) cover each item above; last full run: 105 files, 1332 tests, all passing.
+- Unit/component tests (vitest browser mode) cover each item above; last full run: 108 files, 1349 tests, all passing.
 - Browser end-to-end checks ran against a real library with every write request intercepted, so no data changed,
   and again against a fully mocked API (no server data involved) with a synthetic 20,000-person library: menu
   clicks update the grid in about 15-150 ms with no server writes.

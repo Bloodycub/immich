@@ -1,7 +1,7 @@
 import en from '#i18n/en.json';
-import { searchSettings, settingsRegistry, type Translate } from '#lib/utils/settings-search.ts';
+import { revealElement, searchSettings, settingsRegistry, type Translate } from '#lib/utils/settings-search.ts';
 import { IntlMessageFormat } from 'intl-messageformat';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const messages = en as unknown as Record<string, string>;
 const translate: Translate = (key, options) =>
@@ -86,5 +86,47 @@ describe('config-gated settings', () => {
     const labels = searchSettings('album added', translate, { ...off, apprise: true }).map(({ label }) => label);
 
     expect(labels).toEqual(['Notifications › Album added', 'Notifications › Apprise › Album added']);
+  });
+});
+
+describe(revealElement.name, () => {
+  it('scrolls only after a filled animation around the element is cancelled', async () => {
+    const parent = document.createElement('div');
+    const element = document.createElement('div');
+    parent.append(element);
+    document.body.append(parent);
+    // Like Svelte's slide: the last frame stays applied until `onfinish` cancels the animation.
+    const animation = parent.animate([{ height: '0px' }, { height: '10px' }], { duration: 50, fill: 'forwards' });
+    animation.onfinish = () => animation.cancel();
+    let heldWhenScrolled: boolean | undefined;
+    const scroll = vi.spyOn(element, 'scrollIntoView').mockImplementation(() => {
+      heldWhenScrolled = document.getAnimations().includes(animation);
+    });
+
+    await revealElement(element);
+    parent.remove();
+
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(heldWhenScrolled).toBe(false);
+  });
+
+  it.each([
+    ['taller than the screen', 'start', () => window.innerHeight + 100],
+    ['short', 'center', () => 40],
+  ])('scrolls an element that is %s with block %s', async (_, block, height) => {
+    const element = document.createElement('div');
+    element.style.height = `${height()}px`;
+    document.body.append(element);
+    let margin: string | undefined;
+    const scroll = vi.spyOn(element, 'scrollIntoView').mockImplementation(() => {
+      margin = element.style.scrollMarginTop;
+    });
+
+    await revealElement(element);
+    element.remove();
+
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ block }));
+    expect(margin).toBe('0.5rem');
+    expect(element.style.scrollMarginTop).toBe('');
   });
 });

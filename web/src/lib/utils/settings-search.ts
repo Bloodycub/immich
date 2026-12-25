@@ -1,12 +1,20 @@
 import type en from '#i18n/en.json';
 
-// Registry, matching and DOM helpers for the "Search settings" field on the user settings page.
+// Registry, matching and DOM helpers for the "Search settings" field on the user settings page. The administration
+// settings page has its own registry (`admin-settings-search.ts`) and shares the matching and DOM helpers.
 //
 // Collapsed accordions are not in the DOM, so the search cannot read the settings from the page.
 // Instead, every user setting is listed here by its translation (i18n) key. Keep this list in sync with the
 // components in `routes/(user)/user-settings/`. The compiler checks the keys against en.json.
 
-export type TranslationKey = Extract<keyof typeof en, string>;
+// Keys of nested objects in en.json are joined with a dot, for example "admin.trash_settings".
+type NestedKey<T, K = keyof T> = K extends keyof T & string
+  ? T[K] extends string
+    ? K
+    : `${K}.${NestedKey<T[K]>}`
+  : never;
+
+export type TranslationKey = NestedKey<typeof en>;
 
 export type Translate = (key: TranslationKey, options?: { values?: Record<string, string | number> }) => string;
 
@@ -14,7 +22,12 @@ export type Translate = (key: TranslationKey, options?: { values?: Record<string
 export type SettingFeature = 'oauth' | 'passkey' | 'apprise';
 export type SettingFeatures = Record<SettingFeature, boolean>;
 
-type Section = { key: string; titleKey: TranslationKey; subtitleKey: TranslationKey; requires?: SettingFeature };
+export type SettingSection = {
+  key: string;
+  titleKey: TranslationKey;
+  subtitleKey?: TranslationKey;
+  requires?: SettingFeature;
+};
 
 export type SettingEntry = {
   /** Keys of the accordions that must be open to show this setting, outermost first (the `isOpen` query parameter). */
@@ -25,6 +38,10 @@ export type SettingEntry = {
   subtitleKey?: TranslationKey;
   /** Values for the ICU message format of the title (the passkeys title is a plural). */
   titleValues?: Record<string, string | number>;
+  /** Title values that are translation keys themselves, for example the job name in "{job} concurrency". */
+  titleValueKeys?: Record<string, TranslationKey>;
+  /** Values for the ICU message format of the subtitle. */
+  subtitleValues?: Record<string, string>;
   /** Picks one of several elements with the same title in one section (counting from 0). */
   nth?: number;
   /** Set when the entry is the accordion itself rather than a setting inside it. */
@@ -37,9 +54,12 @@ export type SettingEntry = {
 
 export type SettingResult = { entry: SettingEntry; title: string; sectionLabel: string; label: string };
 
-type Item = Pick<SettingEntry, 'nth' | 'noClimb' | 'requires'> & { title: TranslationKey; subtitle?: TranslationKey };
+export type SettingItem = Pick<SettingEntry, 'nth' | 'noClimb' | 'requires' | 'titleValueKeys' | 'subtitleValues'> & {
+  title: TranslationKey;
+  subtitle?: TranslationKey;
+};
 
-const sections: Record<string, Section> = {
+const sections: Record<string, SettingSection> = {
   appSettings: { key: 'app-settings', titleKey: 'app_settings', subtitleKey: 'manage_the_app_settings' },
   account: { key: 'account', titleKey: 'account', subtitleKey: 'manage_your_account' },
   usage: { key: 'user-usage-info', titleKey: 'user_usage_stats', subtitleKey: 'user_usage_stats_description' },
@@ -85,34 +105,51 @@ const sectionValues: Record<string, Record<string, string | number>> = { passkey
 const translateSection = (translate: Translate, titleKey: TranslationKey) =>
   translate(titleKey, { values: sectionValues[titleKey] });
 
-const entries: SettingEntry[] = [];
-
-/** Registers an accordion and the settings inside it. `parents` are the accordions it is nested in. */
-const add = (section: Section, items: Item[], parents: Section[] = []) => {
-  const chain = [...parents, section];
-  const base = { path: chain.map(({ key }) => key), sectionTitleKeys: chain.map(({ titleKey }) => titleKey) };
-  entries.push({
-    ...base,
-    titleKey: section.titleKey,
-    titleValues: sectionValues[section.titleKey],
-    subtitleKey: section.subtitleKey,
-    isSection: true,
-    requires: section.requires,
-  });
-  for (const { title, subtitle, nth, noClimb, requires } of items) {
-    entries.push({
-      ...base,
-      titleKey: title,
-      subtitleKey: subtitle,
-      nth,
-      noClimb,
-      requires: requires ?? section.requires,
-    });
+const translateTitle = ({ titleKey, titleValues, titleValueKeys }: SettingEntry, translate: Translate) => {
+  if (!titleValueKeys) {
+    return translate(titleKey, { values: titleValues });
   }
+  const translated = Object.entries(titleValueKeys).map(([name, key]) => [name, translate(key)]);
+  return translate(titleKey, { values: { ...titleValues, ...Object.fromEntries(translated) } });
 };
 
-const enable = (subtitle?: TranslationKey, nth?: number): Item => ({ title: 'enable', subtitle, nth });
-const sidebar: Item = { title: 'sidebar', subtitle: 'sidebar_display_description' };
+const translateSubtitle = ({ subtitleKey, subtitleValues }: SettingEntry, translate: Translate) =>
+  subtitleKey ? translate(subtitleKey, { values: subtitleValues }) : '';
+
+/** Creates an empty registry. `add` registers an accordion and the settings inside it. */
+export const createSettingsRegistry = () => {
+  const entries: SettingEntry[] = [];
+
+  /** `parents` are the accordions that `section` is nested in. */
+  const add = (section: SettingSection, items: SettingItem[], parents: SettingSection[] = []) => {
+    const chain = [...parents, section];
+    const base = { path: chain.map(({ key }) => key), sectionTitleKeys: chain.map(({ titleKey }) => titleKey) };
+    entries.push({
+      ...base,
+      titleKey: section.titleKey,
+      titleValues: sectionValues[section.titleKey],
+      subtitleKey: section.subtitleKey,
+      isSection: true,
+      requires: section.requires,
+    });
+    for (const { title, subtitle, requires, ...item } of items) {
+      entries.push({
+        ...base,
+        ...item,
+        titleKey: title,
+        subtitleKey: subtitle,
+        requires: requires ?? section.requires,
+      });
+    }
+  };
+
+  return { entries, add };
+};
+
+const { entries, add } = createSettingsRegistry();
+
+const enable = (subtitle?: TranslationKey, nth?: number): SettingItem => ({ title: 'enable', subtitle, nth });
+const sidebar: SettingItem = { title: 'sidebar', subtitle: 'sidebar_display_description' };
 
 add(sections.appSettings, [
   { title: 'theme_selection', subtitle: 'theme_selection_description' },
@@ -233,7 +270,8 @@ const normalize = (value: string) => value.replaceAll(/\s+/g, ' ').trim().toLoca
 // Matches the query case-insensitively against the translated texts. Best matches come first:
 // title starts with the query, title contains it, section title contains it, then subtitle contains it.
 // Entries with the same rank keep their registry order.
-export const searchSettings = (
+export const searchEntries = (
+  registry: readonly SettingEntry[],
   query: string,
   translate: Translate,
   features: SettingFeatures = allFeatures,
@@ -244,13 +282,13 @@ export const searchSettings = (
   }
 
   const ranked: Array<SettingResult & { rank: number; order: number }> = [];
-  for (const [order, entry] of settingsRegistry.entries()) {
+  for (const [order, entry] of registry.entries()) {
     if (entry.requires && !features[entry.requires]) {
       continue;
     }
-    const title = translate(entry.titleKey, { values: entry.titleValues });
+    const title = translateTitle(entry, translate);
     const sectionTitles = entry.sectionTitleKeys.map((key) => translateSection(translate, key));
-    const subtitle = entry.subtitleKey ? translate(entry.subtitleKey) : '';
+    const subtitle = translateSubtitle(entry, translate);
     const normalizedTitle = normalize(title);
 
     let rank: number | undefined;
@@ -290,6 +328,10 @@ export const searchSettings = (
     .slice(0, SETTINGS_SEARCH_LIMIT)
     .map(({ entry, title, sectionLabel, label }) => ({ entry, title, sectionLabel, label }));
 };
+
+/** Searches the user settings. */
+export const searchSettings = (query: string, translate: Translate, features?: SettingFeatures) =>
+  searchEntries(settingsRegistry, query, translate, features);
 
 const text = (element: Element) => normalize(element.textContent ?? '');
 
@@ -335,7 +377,7 @@ export const findSettingElement = (
     scope = content;
   }
 
-  const title = normalize(translate(entry.titleKey, { values: entry.titleValues }));
+  const title = normalize(translateTitle(entry, translate));
   const candidates = [...(scope as Element).querySelectorAll('*')].filter(
     (element) => !element.closest('button[aria-expanded]') && text(element) === title,
   );
@@ -350,7 +392,7 @@ export const findSettingElement = (
     return match as HTMLElement;
   }
 
-  const subtitle = entry.subtitleKey ? normalize(translate(entry.subtitleKey)) : undefined;
+  const subtitle = normalize(translateSubtitle(entry, translate));
   for (let current: Element | null = match; current && current !== scope; current = current.parentElement) {
     const hasControl = current.matches(controlSelector) || current.querySelector(controlSelector) !== null;
     if (hasControl && (!subtitle || text(current).includes(subtitle))) {
@@ -436,20 +478,25 @@ export const highlightElement = (element: HTMLElement) => {
   highlightTimers.set(element, clear);
 };
 
-/** Scrolls an element to the middle of the screen and highlights it. */
+/** Scrolls an element to the middle of the screen, or to its top if it is too tall for that, and highlights it. */
 export const revealElement = async (element: HTMLElement) => {
   const reduced = prefersReducedMotion();
   // Wait (at most 300 ms) for an opening accordion to finish sliding in. Otherwise the element moves after we scroll.
-  const animations = document.getAnimations?.().filter((animation) => {
+  // `animation.finished` is not enough: the slide keeps the old height until Svelte cancels it, shortly afterwards.
+  const holdsElement = (animation: Animation) => {
     const target = (animation.effect as KeyframeEffect | null)?.target;
     return target instanceof Element && target.contains(element);
-  });
-  if (animations?.length) {
-    await Promise.race([
-      Promise.allSettled(animations.map((animation) => animation.finished)),
-      new Promise((resolve) => setTimeout(resolve, 300)),
-    ]);
+  };
+  const deadline = performance.now() + 300;
+  while (performance.now() < deadline && document.getAnimations?.().some((animation) => holdsElement(animation))) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  element.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+  // The margin below 1 allows for the page header, which makes the scroll area shorter than the window.
+  const block = element.getBoundingClientRect().height > window.innerHeight * 0.75 ? 'start' : 'center';
+  // Keeps room above the element for the highlight ring. The scroll target is fixed at the call, so restore it at once.
+  const { scrollMarginTop } = element.style;
+  element.style.scrollMarginTop = '0.5rem';
+  element.scrollIntoView({ block, behavior: reduced ? 'auto' : 'smooth' });
+  element.style.scrollMarginTop = scrollMarginTop;
   highlightElement(element);
 };

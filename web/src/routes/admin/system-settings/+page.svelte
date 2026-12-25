@@ -1,12 +1,13 @@
 <script lang="ts">
   import StorageTemplateSettings from '#lib/components/admin-settings/StorageTemplateSettings.svelte';
   import AdminPageLayout from '#lib/components/layouts/AdminPageLayout.svelte';
+  import SettingsSearch from '#lib/components/shared-components/navigation-bar/SettingsSearch.svelte';
   import SettingAccordion from '#lib/components/shared-components/settings/SettingAccordion.svelte';
-  import SearchBar from '#lib/elements/SearchBar.svelte';
   import { accordionManager } from '#lib/managers/accordion-manager.svelte.ts';
   import { createPreloadedQuery } from '#lib/queries/client.ts';
   import { getAdminConfigQuery } from '#lib/queries/config-admin.query.ts';
   import { getSystemConfigActions } from '#lib/services/system-config.service.ts';
+  import { searchAdminSettings } from '#lib/utils/admin-settings-search.ts';
   import { CommandPaletteDefaultProvider, Container, type ActionItem } from '@immich/ui';
   import {
     mdiAccountOutline,
@@ -203,15 +204,6 @@
     },
   ];
 
-  let searchQuery = $state('');
-
-  let filteredSettings = $derived(
-    settings.filter(({ title, subtitle }) => {
-      const term = searchQuery.toLowerCase();
-      return title.toLowerCase().includes(term) || subtitle.toLowerCase().includes(term);
-    }),
-  );
-
   const { CopyToClipboard, Upload, Download } = $derived(getSystemConfigActions($t, config));
 
   // Shown only while a section is open; closes every open section, nested ones too.
@@ -227,10 +219,8 @@
 
 <AdminPageLayout breadcrumbs={[{ title: data.meta.title }]} actions={[CollapseAll, CopyToClipboard, Download, Upload]}>
   <Container size="large" center>
-    <div>
-      <SearchBar placeholder={$t('search_settings')} bind:name={searchQuery} showLoadingSpinner={false} />
-    </div>
-    {#each filteredSettings as { component: Component, title, subtitle, key, icon } (key)}
+    <SettingsSearch search={searchAdminSettings} variant="page" />
+    {#each settings as { component: Component, title, subtitle, key, icon } (key)}
       <SettingAccordion {title} {subtitle} {key} {icon}>
         <Component />
       </SettingAccordion>
